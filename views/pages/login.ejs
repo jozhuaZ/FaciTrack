@@ -38,8 +38,12 @@
   <div class="login-container">
     <div class="login-card">
 
-      <!-- FaciTrack logo -->
-      <img src="/images/FaciTrack-logo.png" alt="FaciTrack Logo" class="login-brand-logo">
+      <!-- Institution and system branding -->
+      <div class="login-brand-row" aria-label="CSPC and FaciTrack branding">
+        <img src="/images/CSPC-logo.png" alt="Camarines Sur Polytechnic Colleges" class="login-school-logo">
+        <span class="login-brand-divider" aria-hidden="true"></span>
+        <img src="/images/FaciTrack-logo.png" alt="FaciTrack" class="login-system-logo">
+      </div>
 
       <% /* `step` is 'login' normally, or 'otp' once a privileged role passes the password check */ %>
       <% const currentStep = (typeof step !== 'undefined') ? step : 'login'; %>
