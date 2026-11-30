@@ -375,7 +375,6 @@
 .mk-session.is-suggested { border-color: var(--teal-light); background: rgba(30, 136, 229, .03); }
 
 /* ── Documents ── */
-.mk-upload-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; }
 .mk-doc-list { list-style: none; margin: .5rem 0 1.25rem; padding: 0; display: flex; flex-direction: column; gap: .4rem; }
 .mk-doc {
     display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
@@ -387,7 +386,6 @@
     text-transform: uppercase; letter-spacing: .04em;
     background: #e8f2ff; color: var(--primary-blue);
 }
-.mk-doc-kind.polling { background: #e0e7ff; color: #3730a3; }
 .mk-doc-name { font-size: .8rem; font-weight: 600; color: var(--gray-800); flex: 1; min-width: 0; word-break: break-all; }
 .mk-doc-size { font-size: .72rem; color: var(--gray-400); }
 .mk-doc-remove {
@@ -395,6 +393,14 @@
     font-size: .74rem; font-weight: 600; color: var(--gray-500); cursor: pointer;
 }
 .mk-doc-remove input { width: 15px; height: 15px; cursor: pointer; }
+/* Files picked on this visit, before the form is sent */
+.mk-picked-list { margin: .6rem 0 0; }
+.mk-picked-remove {
+    border: 0; background: none; padding: .1rem .25rem; cursor: pointer;
+    font-family: inherit; font-size: .74rem; font-weight: 700; color: #b91c1c;
+}
+.mk-picked-remove:hover { text-decoration: underline; }
+.mk-picked-remove:focus-visible { outline: 2px solid var(--primary-blue); outline-offset: 2px; border-radius: 4px; }
 
 .mk-btn.doc.is-muted { color: var(--gray-400); border-style: dashed; cursor: default; }
 
@@ -462,7 +468,6 @@
 /* ── Mobile ── */
 @media (max-width: 900px) {
     /* The session grid follows its card's width instead — see .mk-session. */
-    .mk-upload-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 560px) {
     .mk-actions { flex-direction: column-reverse; }

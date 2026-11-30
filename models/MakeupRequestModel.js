@@ -472,7 +472,7 @@ const MakeupRequestModel = {
             // A request without its paperwork is not reviewable
             const [[left]] = await conn.execute(
                 `SELECT COUNT(*) AS n FROM makeup_request_documents
-                  WHERE request_id = ? AND kind = 'support'`,
+                  WHERE request_id = ?`,
                 [requestId]
             );
             if (!left.n) { await conn.rollback(); return { success: false, reason: 'NO_DOCUMENT' }; }
@@ -585,7 +585,7 @@ const MakeupRequestModel = {
             if (approve) {
                 const [[docs]] = await conn.execute(
                     `SELECT COUNT(*) AS n FROM makeup_request_documents
-                      WHERE request_id = ? AND kind = 'support'`,
+                      WHERE request_id = ?`,
                     [requestId]
                 );
                 if (!docs.n) { await conn.rollback(); return { success: false, reason: 'NO_DOCUMENT' }; }
@@ -750,8 +750,9 @@ const MakeupRequestModel = {
             return Object.assign(r, {
                 sessions: sessionsByRequest[r.id] || [],
                 documents: mine,
-                supportDocuments: mine.filter(d => d.kind === 'support'),
-                pollingDocument: mine.find(d => d.kind === 'polling') || null,
+                // Every file is a supporting document. Older requests may
+                // hold one of kind 'polling' from when it had its own field.
+                supportDocuments: mine,
             });
         });
     },

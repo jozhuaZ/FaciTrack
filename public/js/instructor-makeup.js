@@ -440,30 +440,101 @@
 
     // ── File pickers ───────────────────────────────────────────────────────
 
-    function wireFilePicker(inputId, boxId, textId, emptyLabel) {
-        var input = document.getElementById(inputId);
-        var box = document.getElementById(boxId);
-        var text = document.getElementById(textId);
+    /*
+     * Supporting documents. A file input replaces its selection every time it
+     * is opened, so picking a second file would silently drop the first. The
+     * files are kept here instead: each pick adds to the list, any one can be
+     * removed, and the input is rebuilt from the list so the form posts them
+     * all. Limits mirror routes/instructor.js, which still has the last word.
+     */
+    var MAX_DOCS = 6;
+    var MAX_DOC_BYTES = 10 * 1024 * 1024;
+    var DOC_EXTS = ['.pdf', '.xlsx', '.xls'];
+
+    function docSize(bytes) {
+        return bytes < 1024 * 1024
+            ? Math.max(1, Math.round(bytes / 1024)) + ' KB'
+            : (bytes / 1024 / 1024).toFixed(1) + ' MB';
+    }
+
+    function wireDocumentPicker() {
+        var input = document.getElementById('mkDocs');
+        var box = document.getElementById('mkDocsBox');
+        var text = document.getElementById('mkDocsText');
+        var listEl = document.getElementById('mkDocsPicked');
         if (!input) return null;
 
-        input.addEventListener('change', function () {
-            if (!this.files.length) {
-                text.textContent = emptyLabel;
-                box.classList.remove('has-file');
-                return;
+        var emptyLabel = text.textContent.trim();
+        // Without DataTransfer the input cannot be rebuilt; fall back to the
+        // browser's own behaviour, where one pick replaces the last.
+        var canKeep = typeof DataTransfer === 'function' && listEl;
+        var picked = [];
+
+        function sync() {
+            if (canKeep) {
+                var dt = new DataTransfer();
+                picked.forEach(function (f) { dt.items.add(f); });
+                input.files = dt.files;
             }
-            text.textContent = this.files.length === 1
-                ? this.files[0].name
-                : this.files.length + ' files selected';
-            box.classList.add('has-file');
+            var files = canKeep ? picked : Array.prototype.slice.call(input.files);
+            box.classList.toggle('has-file', files.length > 0);
+            text.textContent = !files.length
+                ? emptyLabel
+                : files.length >= MAX_DOCS
+                    ? files.length + ' files attached (the most allowed)'
+                    : files.length + (files.length === 1 ? ' file' : ' files') + ' attached. Click to add more.';
+            if (!canKeep) return;
+
+            listEl.innerHTML = '';
+            listEl.hidden = !picked.length;
+            picked.forEach(function (f, i) {
+                var li = document.createElement('li');
+                li.className = 'mk-doc';
+                var tag = document.createElement('span');
+                tag.className = 'mk-doc-kind support';
+                tag.textContent = 'New';
+                var name = document.createElement('span');
+                name.className = 'mk-doc-name';
+                name.textContent = f.name;
+                var size = document.createElement('span');
+                size.className = 'mk-doc-size';
+                size.textContent = docSize(f.size);
+                var remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'mk-picked-remove';
+                remove.textContent = 'Remove';
+                remove.setAttribute('aria-label', 'Remove ' + f.name);
+                remove.addEventListener('click', function () {
+                    picked.splice(i, 1);
+                    sync();
+                });
+                li.appendChild(tag); li.appendChild(name); li.appendChild(size); li.appendChild(remove);
+                listEl.appendChild(li);
+            });
+        }
+
+        input.addEventListener('change', function () {
+            if (!canKeep) { sync(); return; }
+            var added = Array.prototype.slice.call(this.files);
+            var problems = [];
+            added.forEach(function (f) {
+                var ext = (f.name.match(/\.[^.]+$/) || [''])[0].toLowerCase();
+                var dup = picked.some(function (p) {
+                    return p.name === f.name && p.size === f.size && p.lastModified === f.lastModified;
+                });
+                if (dup) return;
+                if (DOC_EXTS.indexOf(ext) === -1) { problems.push(f.name + ' is not a PDF or spreadsheet.'); return; }
+                if (f.size > MAX_DOC_BYTES) { problems.push(f.name + ' is over 10 MB.'); return; }
+                if (picked.length >= MAX_DOCS) { problems.push('Only ' + MAX_DOCS + ' files can be attached; ' + f.name + ' was left out.'); return; }
+                picked.push(f);
+            });
+            sync();
+            if (problems.length) showToast('error', 'Some files were not added', problems.join(' '));
         });
         return input;
     }
 
-    var docsInput = wireFilePicker('mkDocs', 'mkDocsBox', 'mkDocsText',
-        'Click to attach one or more PDFs (max 5, 10 MB each)');
-    wireFilePicker('mkPolling', 'mkPollingBox', 'mkPollingText',
-        'Click to attach the student poll');
+    var docsInput = wireDocumentPicker();
 
     // ── Submit: pack the rows into one field the server can parse ──────────
 
@@ -476,7 +547,7 @@
         }
         if (!EDITING && docsInput && !docsInput.files.length) {
             e.preventDefault();
-            showToast('error', 'Document required', 'Attach at least one supporting PDF.');
+            showToast('error', 'Document required', 'Attach at least one supporting document.');
             return;
         }
         if (list.querySelector('.mk-session.has-conflict')) {

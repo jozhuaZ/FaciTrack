@@ -111,12 +111,6 @@
 .fs-room-name{font-size:.95rem;font-weight:800;line-height:1.2;margin:0}
 .fs-room-meta{font-size:.7rem;font-weight:600;margin:.25rem 0 0;color:#64748b}
 .fs-room-card.occupied .fs-room-meta{color:rgba(255,255,255,.82)}
-.fs-room-count{
-  flex-shrink:0;min-width:28px;height:28px;border-radius:999px;
-  display:flex;align-items:center;justify-content:center;
-  background:#e2e8f0;color:#475569;font-size:.72rem;font-weight:800;
-}
-.fs-room-card.occupied .fs-room-count{background:rgba(255,255,255,.22);color:#fff}
 .fs-room-people{min-height:62px;padding:.65rem .75rem;display:flex;flex-direction:column;gap:.45rem}
 .fs-room-person{display:flex;align-items:center;gap:.55rem}
 .fs-room-avatar{
@@ -1204,7 +1198,6 @@
           '<div class="fs-room-box">' +
             '<div><p class="fs-room-name">' + esc(r.room_number) + '</p>' +
             '<p class="fs-room-meta">' + esc(r.room_type || 'Room') + '</p></div>' +
-            '<span class="fs-room-count">' + occupants.length + '</span>' +
           '</div>' +
           '<div class="fs-room-people">' + peopleHtml + '</div>';
 

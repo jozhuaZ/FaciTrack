@@ -119,7 +119,6 @@ function makeupRow(row) {
         rooms: rooms.join(', ') || '—',
         deliveryMode: unique(sessions.map(s => s.delivery_mode)).join(', '),
         documentCount: (row.documents || []).length,
-        hasPolling: Boolean(row.pollingDocument),
         status: row.status,
         reason: row.reason || '',
         decidedBy: row.decided_by_first ? `${row.decided_by_first} ${row.decided_by_last}` : null,

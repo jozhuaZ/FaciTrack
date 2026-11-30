@@ -21,12 +21,12 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 
 // /makeup/document/:docId route — these are signed absence documents.
 // services/file-store.js decides where the bytes land.
 
-// A supporting document is always a PDF; the polling sheet may also be a
+// Supporting documents come in one field, several at a time, each a PDF or a
 // spreadsheet. Browsers sometimes send octet-stream for .xlsx, so the
 // extension is the fallback check.
+const MAX_MAKEUP_DOCUMENTS = 6;
 const DOC_TYPES = {
-    documents: { mimes: ['application/pdf'], exts: ['.pdf'], label: 'PDF' },
-    polling: {
+    documents: {
         mimes: [
             'application/pdf',
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -43,7 +43,7 @@ const makeupUpload = multer({
     // would put the file somewhere a serverless host discards before the
     // request that saves the row has even finished.
     storage: multer.memoryStorage(),
-    limits: { fileSize: 10 * 1024 * 1024, files: 6 },
+    limits: { fileSize: 10 * 1024 * 1024, files: MAX_MAKEUP_DOCUMENTS },
     fileFilter: (req, file, cb) => {
         const rule = DOC_TYPES[file.fieldname];
         if (!rule) return cb(new Error('Unexpected upload.'));
@@ -56,11 +56,15 @@ const makeupUpload = multer({
 /** Turn multer's own errors into a flash instead of a stack trace. */
 function acceptDocuments(req, res, next) {
     makeupUpload.fields([
-        { name: 'documents', maxCount: 5 },
-        { name: 'polling', maxCount: 1 },
+        { name: 'documents', maxCount: MAX_MAKEUP_DOCUMENTS },
     ])(req, res, err => {
         if (!err) return next();
-        req.session.flash = { type: 'error', message: err.message || 'Invalid file. Please attach a PDF.' };
+        const message = err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE'
+            ? `Attach at most ${MAX_MAKEUP_DOCUMENTS} supporting documents.`
+            : err.code === 'LIMIT_FILE_SIZE'
+                ? 'Each supporting document must be 10 MB or smaller.'
+                : (err.message || 'Invalid file. Please attach a PDF or spreadsheet.');
+        req.session.flash = { type: 'error', message };
         res.redirect(req.params.id
             ? `/instructor/makeup/request/${req.params.id}/edit`
             : '/instructor/makeup/request');

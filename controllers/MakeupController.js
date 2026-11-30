@@ -97,7 +97,9 @@ async function collectUploads(req) {
         return { kind, path: key, originalName: f.originalname, mimeType: f.mimetype, size: f.size };
     });
 
-    return Promise.all([...take(files.documents, 'support'), ...take(files.polling, 'polling')]);
+    // One field now. Requests filed before the merge may still hold a file
+    // of kind 'polling'; it is treated as a supporting document everywhere.
+    return Promise.all(take(files.documents, 'support'));
 }
 
 /**
@@ -340,11 +342,9 @@ const MakeupController = {
         const uploads = await collectUploads(req);
         try {
             const window = await bookingWindow();
-            const support = uploads.filter(d => d.kind === 'support');
-
-            if (!isEdit && !support.length) {
+            if (!isEdit && !uploads.length) {
                 discardAll(uploads);
-                return fail(req, res, 'At least one supporting PDF is required.');
+                return fail(req, res, 'At least one supporting document is required.');
             }
 
             const parsed = parseSessions(req.body, window);
@@ -366,7 +366,7 @@ const MakeupController = {
 
             let result;
             if (isEdit) {
-                payload.removeDocumentIds = await removalList(req, uploads);
+                payload.removeDocumentIds = removalList(req);
                 result = await MakeupRequestModel.update(req.params.id, req.session.userId, payload);
             } else {
                 result = await MakeupRequestModel.create(req.session.userId, payload);
@@ -377,7 +377,7 @@ const MakeupController = {
                 const messages = {
                     NOT_FOUND: 'That request no longer exists.',
                     NOT_PENDING: 'Only a pending request can be edited.',
-                    NO_DOCUMENT: 'A request needs at least one supporting PDF.',
+                    NO_DOCUMENT: 'A request needs at least one supporting document.',
                     INSTRUCTOR_NOT_FOUND: 'Your account could not be found.',
                 };
                 return fail(req, res, result.reason === 'CONFLICT'
@@ -715,18 +715,10 @@ function decisionError(result) {
     return messages[result.reason] || 'Could not record the decision.';
 }
 
-/**
- * Which existing documents an edit drops. A replacement polling sheet also
- * retires the old one — the request only ever carries a single poll.
- */
-async function removalList(req, uploads) {
+/** Which existing documents an edit drops: the ones the instructor ticked. */
+function removalList(req) {
     const raw = req.body.removeDocuments;
     const ids = (Array.isArray(raw) ? raw : (raw ? [raw] : [])).map(String).filter(Boolean);
-
-    if (uploads.some(d => d.kind === 'polling')) {
-        const existing = await MakeupRequestModel.getById(req.params.id);
-        if (existing && existing.pollingDocument) ids.push(String(existing.pollingDocument.id));
-    }
     return Array.from(new Set(ids));
 }
 
