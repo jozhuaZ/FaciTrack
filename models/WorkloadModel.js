@@ -2,6 +2,30 @@ const pool = require('../configs/db');
 
 const WorkloadModel = {
 
+  /**
+   * Find teaching workload that overlaps a proposed consultation range.
+   * Workload stores 30-minute slot indices (7:00 AM = 14). The caller supplies
+   * the same slot-index range so this remains an exact half-open overlap:
+   * touching at startSlot/endSlot is allowed, overlapping is not.
+   */
+  async findConflict(instructorId, day, startSlot, endSlot, conn = pool) {
+    const [[row]] = await conn.query(
+      `SELECT wb.start_slot, wb.end_slot,
+              ws.subject_code, ws.subject_name
+         FROM workload_blocks wb
+         JOIN workload_subjects ws ON wb.subject_id = ws.id
+         JOIN users u ON wb.instructor_id = u.id
+        WHERE u.public_id = ?
+          AND wb.day_of_week = ?
+          AND wb.start_slot < ?
+          AND wb.end_slot > ?
+        ORDER BY wb.start_slot
+        LIMIT 1`,
+      [instructorId, day, endSlot, startSlot]
+    );
+    return row || null;
+  },
+
   async getSubjectsByInstructor(instructorId) {
     const [rows] = await pool.query(
       `SELECT ws.* FROM workload_subjects ws

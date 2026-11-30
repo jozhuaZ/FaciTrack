@@ -175,6 +175,24 @@ const InstructorController = {
                         + 'Pick a time that starts when that one ends, or edit that slot instead.',
                 } });
             }
+            if (result.workloadConflict) {
+                const { date: on, startSlot, endSlot, subjectCode, subjectName } = result.workloadConflict;
+                const slotLabel = (slot) => {
+                    const total = slot * 30;
+                    const h24 = Math.floor(total / 60);
+                    const m = total % 60;
+                    const period = h24 >= 12 ? 'PM' : 'AM';
+                    let h = h24 % 12;
+                    if (h === 0) h = 12;
+                    return `${h}:${String(m).padStart(2, '0')} ${period}`;
+                };
+                const subject = [subjectCode, subjectName].filter(Boolean).join(' — ');
+                return res.status(409).json({ success: false, workloadConflict: true, error: {
+                    message: `That time overlaps your workload schedule${subject ? ` (${subject})` : ''}: `
+                        + `${slotLabel(startSlot)}–${slotLabel(endSlot)} on ${formatFullDate(on)}. `
+                        + 'Choose a time outside the timetable.',
+                } });
+            }
             if (result.error === 'ACTIVE_APPOINTMENT') {
                 return res.status(409).json({ success: false, error: {
                     message: 'This slot has an active appointment, so it can\'t be changed. '
@@ -192,12 +210,16 @@ const InstructorController = {
                 console.error('[AuditLog] Failed to log consultation slot:', err);
             }
 
-            let message = `Saved ${result.count} slot(s) across ${effectiveWeeks - result.skipped.length} week(s).`;
+            let message = `Saved ${result.count} slot(s) across ${effectiveWeeks - result.skipped.length - (result.workloadSkipped || []).length} week(s).`;
             if (result.skipped.length) {
                 message += ` Skipped ${result.skipped.length} week(s) that overlapped an existing slot: `
                     + result.skipped.map(formatFullDate).join(', ') + '.';
             }
-            res.json({ success: true, message, skipped: result.skipped });
+            if (result.workloadSkipped?.length) {
+                message += ` Skipped ${result.workloadSkipped.length} week(s) that conflicted with your workload timetable: `
+                    + result.workloadSkipped.map(formatFullDate).join(', ') + '.';
+            }
+            res.json({ success: true, message, skipped: result.skipped, workloadSkipped: result.workloadSkipped || [] });
         } catch (err) {
             console.error('[InstructorController.saveSlotBlock]', err);
             res.status(500).json({ success: false, error: { message: err.message } });
@@ -398,11 +420,17 @@ const InstructorController = {
                     req.session.userId, targetDate, apt.startTime, apt.endTime
                 );
                 if (slot.error) {
+                   let reason;
+                   if (slot.error === 'TAKEN') {
+                       reason = `${apt.timeStart} is already booked on the new date`;
+                   } else if (slot.error === 'WORKLOAD_CONFLICT') {
+                       reason = `${apt.timeStart} – ${apt.timeEnd} conflicts with your workload timetable (${slot.detail})`;
+                   } else {
+                       reason = `${apt.timeStart} – ${apt.timeEnd} overlaps your ${slot.detail} slot on the new date`;
+                   }
                     skipped.push({
                         id: apt.id,
-                        reason: slot.error === 'TAKEN'
-                            ? `${apt.timeStart} is already booked on the new date`
-                            : `${apt.timeStart} – ${apt.timeEnd} overlaps your ${slot.detail} slot on the new date`,
+                       reason,
                     });
                     continue;
                 }

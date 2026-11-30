@@ -115,6 +115,20 @@ function todayDateKey(now = new Date()) {
 }
 
 /**
+ * Tomorrow's calendar date in the same booking timezone.
+ *
+ * Advance booking means the date must be strictly later than today. This
+ * helper keeps the server window, next-slot label and validation on the same
+ * day rather than relying on separate "today" calculations at each caller.
+ */
+function tomorrowDateKey(now = new Date()) {
+  const today = todayDateKey(now);
+  const dt = new Date(`${today}T12:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + 1);
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
  * True when a slot dated `dateKey` is today or already past, so cannot be
  * booked. An unparseable date is left to the other checks rather than being
  * treated as blocked.
@@ -136,5 +150,6 @@ module.exports = {
   LIVE_APPOINTMENT_STATUSES,
   LIVE_APPOINTMENT_SQL,
   todayDateKey,
+  tomorrowDateKey,
   isSameDayOrPast
 };

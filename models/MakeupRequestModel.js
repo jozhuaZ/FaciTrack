@@ -654,10 +654,8 @@ const MakeupRequestModel = {
     /**
      * The instructor's own requests.
      *
-     * Pending comes first because it is the only status that still needs the
-     * instructor (to edit or withdraw), and withdrawn comes last because it is
-     * the only status the instructor closed themselves. Everything else keeps
-     * the familiar newest-first order.
+     * Status hierarchy comes first (pending, approved, declined, expired,
+     * withdrawn), then each group is newest-updated-first.
      */
     async getByInstructor(instructorPublicId) {
         const [rows] = await pool.execute(
@@ -674,16 +672,15 @@ const MakeupRequestModel = {
                            WHEN 'withdrawn' THEN 4
                            ELSE 5
                        END,
-                       mr.submitted_at DESC, mr.id DESC`,
+                       mr.updated_at DESC, mr.submitted_at DESC, mr.id DESC`,
             [instructorPublicId]
         );
         return this.attachSessions(rows);
     },
 
     /**
-     * The dean's queue: their own department only, oldest first.
-     * The id tiebreak keeps the order stable when two requests share a
-     * timestamp — approving in bulk hands out contested rooms in this order.
+     * The dean's queue: their own department only. Pending requests come first;
+     * within every status, the most recently updated request comes first.
      */
     async getByDepartment(deanPublicId, { status = null } = {}) {
         const [rows] = await pool.execute(
@@ -696,7 +693,15 @@ const MakeupRequestModel = {
               WHERE mr.department_id <=> dean.department_id
                 AND mr.status <> 'withdrawn'
                 AND (? IS NULL OR mr.status = ?)
-              ORDER BY mr.submitted_at ASC, mr.id ASC`,
+              ORDER BY CASE mr.status
+                           WHEN 'pending'   THEN 0
+                           WHEN 'approved'  THEN 1
+                           WHEN 'declined'  THEN 2
+                           WHEN 'expired'   THEN 3
+                           WHEN 'withdrawn' THEN 4
+                           ELSE 5
+                       END,
+                       mr.updated_at DESC, mr.submitted_at DESC, mr.id DESC`,
             [deanPublicId, status, status]
         );
         return this.attachSessions(rows);

@@ -96,6 +96,7 @@
         <div class="mk-req" id="req-<%= r.id %>"
              data-status="<%= r.status %>"
              data-class-type="<%= classTypes.join(' ') %>"
+             data-updated="<%= r.updated_at %>"
              data-search="<%= haystack(r) %>">
           <div class="mk-req-head">
             <div>
@@ -103,6 +104,7 @@
               <p class="mk-req-when">
                 <%= r.sessions.length %> session<%= r.sessions.length === 1 ? '' : 's' %> ·
                 submitted <%= fmtDate(r.submitted_at) %>
+                · updated <%= fmtDate(r.updated_at) %>
               </p>
             </div>
             <span class="mk-status <%= r.status %>"><%= r.status %></span>
@@ -151,6 +153,10 @@
           </div>
         </div>
       <% }); %>
+      </div>
+      <div class="mk-list-footer">
+        <p class="mk-list-count" id="mkListCount" aria-live="polite"></p>
+        <button type="button" class="mk-load-more" id="mkLoadMore" hidden>Load more</button>
       </div>
       <% } %>
     </div>

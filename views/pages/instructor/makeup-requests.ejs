@@ -92,6 +92,7 @@
           <div class="mk-req" id="req-<%= r.id %>"
                data-status="<%= r.status %>"
                data-class-type="<%= classTypes.join(' ') %>"
+               data-updated="<%= r.updated_at %>"
                data-search="<%= haystack(r) %>">
             <div class="mk-req-head">
               <div>
@@ -101,6 +102,7 @@
                 <p class="mk-req-when">
                   <%= r.sessions.length %> session<%= r.sessions.length === 1 ? '' : 's' %> ·
                   submitted <%= fmtDate(r.submitted_at) %>
+                  · updated <%= fmtDate(r.updated_at) %>
                   <% if (r.decided_by_first) { %>
                     · decided by <%= r.decided_by_first %> <%= r.decided_by_last %>
                   <% } %>

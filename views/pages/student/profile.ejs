@@ -99,6 +99,12 @@
 
                     <!-- Consultation Schedule Calendar -->
                     <div class="prof-content">
+                        <div class="consult-booking-notice" role="note">
+                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+                            </svg>
+                            <span><strong>Booking notice:</strong> Choosing a time sends a request; it is not confirmed until the instructor approves it. The instructor may reject the request or cancel the appointment if they become unavailable. Check My Appointments for updates.</span>
+                        </div>
                         <div class="consult-calendar-wrap">
                             <div class="cal-header">
                                 <h3 class="cal-title" id="calMonthLabel"></h3>
@@ -218,6 +224,41 @@ function formatTime(mins) {
     return `${h}:${m.toString().padStart(2,'0')} ${p}`;
 }
 
+function compactTime(value, includePeriod) {
+    const [time, period] = value.trim().split(' ');
+    const [hour, minute] = time.split(':');
+    return `${Number(hour)}${minute === '00' ? '' : `:${minute}`}${includePeriod ? ` ${period}` : ''}`;
+}
+
+function getCalendarHourRanges(dayGroup) {
+    const ranges = dayGroup.subSlots.map(sub => ({
+        start: parseTime(sub.timeStart),
+        end: parseTime(sub.timeEnd),
+        startText: sub.timeStart,
+        endText: sub.timeEnd,
+    })).sort((a, b) => a.start - b.start);
+    const merged = [];
+
+    ranges.forEach(range => {
+        const previous = merged[merged.length - 1];
+        if (previous && range.start <= previous.end) {
+            if (range.end > previous.end) {
+                previous.end = range.end;
+                previous.endText = range.endText;
+            }
+        } else {
+            merged.push({ ...range });
+        }
+    });
+
+    return merged.map(range => {
+        const startPeriod = range.startText.trim().split(' ').pop();
+        const endPeriod = range.endText.trim().split(' ').pop();
+        const start = compactTime(range.startText, startPeriod !== endPeriod);
+        return `${start}–${compactTime(range.endText, true)}`;
+    });
+}
+
 function showToast(type, title, message) {
     const c = document.getElementById('toastContainer');
     const t = document.createElement('div');
@@ -254,8 +295,10 @@ const today = new Date();
     viewYear = today.getFullYear();
     viewMonth = today.getMonth();
 
-    const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-    const nextKey = Object.keys(availableByDate).filter(d => d >= todayKey).sort()[0];
+    const tomorrow = new Date(WINDOW_START);
+    tomorrow.setHours(0, 0, 0, 0);
+    const tomorrowKey = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
+    const nextKey = Object.keys(availableByDate).filter(d => d >= tomorrowKey).sort()[0];
     if (!nextKey) return;
 
     const [y, m] = nextKey.split('-').map(Number);
@@ -296,8 +339,11 @@ function renderCalendar() {
         const date = new Date(viewYear, viewMonth, d);
         const dayName = dayNames[date.getDay()];
         const cell = document.createElement('div');
-        cell.textContent = d;
         cell.className = 'cal-cell';
+        const dayNumber = document.createElement('span');
+        dayNumber.className = 'cal-cell-number';
+        dayNumber.textContent = d;
+        cell.appendChild(dayNumber);
 
         const cellDateOnly = new Date(viewYear, viewMonth, d);
         const todayOnly = new Date(today.getFullYear(), today.getMonth(), today.getDate());
@@ -347,6 +393,30 @@ function renderCalendar() {
             const dayIsOpen = Boolean(availableByDate[dateKey]);
             cell.classList.add(dayIsOpen ? 'available' : 'full');
             cell.dataset.date = dateKey;
+            const hourRanges = getCalendarHourRanges(dayGroup);
+            const fullHoursLabel = hourRanges.join(', ');
+            cell.setAttribute('role', 'button');
+            cell.tabIndex = 0;
+            cell.title = `Consultation hours: ${fullHoursLabel}`;
+            cell.setAttribute('aria-label', `${dayName}, ${monthNames[viewMonth]} ${d}: consultation hours ${fullHoursLabel}${dayIsOpen ? '' : ', no slots available'}`);
+            cell.addEventListener('keydown', event => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    cell.click();
+                }
+            });
+            hourRanges.slice(0, 2).forEach(range => {
+                const hours = document.createElement('span');
+                hours.className = 'cal-cell-hours';
+                hours.textContent = range;
+                cell.appendChild(hours);
+            });
+            if (hourRanges.length > 2) {
+                const moreHours = document.createElement('span');
+                moreHours.className = 'cal-cell-hours cal-cell-hours-more';
+                moreHours.textContent = `+${hourRanges.length - 2} more`;
+                cell.appendChild(moreHours);
+            }
             if (dateKey === selectedDateKey) cell.classList.add('selected');
             const tooltipText = dayIsOpen
                 ? 'Available for consultation'

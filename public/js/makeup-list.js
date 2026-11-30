@@ -10,10 +10,9 @@
  * Every card is rendered once with data-status, data-class-type, and
  * data-search so all filtering is instant with no round trips.
  *
- * On the instructor page the cards are also revealed in batches: the first
- * page is shown, and "Load more" appends the next page of whatever the
- * current filters match. The dean page has no load-more button, so there the
- * whole list is shown at once exactly as before.
+ * Cards are revealed in batches on both the instructor and dean pages.
+ * The first page is shown, and "Load more" appends the next page of whatever
+ * the current filters match.
  */
 (function () {
     'use strict';
@@ -33,6 +32,16 @@
 
     var PAGE_SIZE = 6;
     var paginate  = !!loadMoreBtn;
+
+    var statusRank = { pending: 0, approved: 1, declined: 2, expired: 3, withdrawn: 4 };
+    cards.sort(function (a, b) {
+        var rankDiff = (statusRank[a.dataset.status] ?? 5) - (statusRank[b.dataset.status] ?? 5);
+        if (rankDiff) return rankDiff;
+        var aTime = Date.parse(a.dataset.updated || '') || 0;
+        var bTime = Date.parse(b.dataset.updated || '') || 0;
+        return bTime - aTime;
+    });
+    cards.forEach(function (card) { grid.appendChild(card); });
 
     var query      = '';
     var shownLimit = paginate ? PAGE_SIZE : Infinity;

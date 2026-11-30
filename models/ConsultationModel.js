@@ -5,6 +5,15 @@ const SlotReservation = require('./SlotReservationModel');
 const NotificationModel = require('./NotificationModel');
 const { SLOT_HOLDING_SQL, LIVE_APPOINTMENT_SQL } = require('../services/scheduling');
 const { notBlockedByCalendarSql, blockedByCalendarSql } = require('../services/availability');
+const WorkloadModel = require('./WorkloadModel');
+
+function timeToSlotIndex(timeStr) {
+    const parts = String(timeStr || '').split(':');
+    const hours = Number(parts[0]);
+    const minutes = Number(parts[1] || 0);
+    if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return null;
+    return (hours * 60 + minutes) / 30;
+}
 
 function generateSubSlots(timeStart, timeEnd, maxCapacity) {
     const start = toMins(timeStart);
@@ -408,9 +417,36 @@ const ConsultationModel = {
             const subSlots = generateSubSlots(timeStart, timeEnd, maxCapacity);
             let totalInserted = 0;
             const skipped = [];
+            const workloadSkipped = [];
+            const proposedStartSlot = timeToSlotIndex(start24);
+            const proposedEndSlot = timeToSlotIndex(end24);
 
             for (let week = 0; week < repeatWeeks; week++) {
                 const occurrenceDate = addDays(date, week * 7);
+
+                const workloadConflict = await WorkloadModel.findConflict(
+                    publicId,
+                    day,
+                    proposedStartSlot,
+                    proposedEndSlot,
+                    conn
+                );
+                if (workloadConflict) {
+                    if (week === 0) {
+                        return refuse({
+                            workloadConflict: {
+                                date: occurrenceDate,
+                                day,
+                                startSlot: workloadConflict.start_slot,
+                                endSlot: workloadConflict.end_slot,
+                                subjectCode: workloadConflict.subject_code,
+                                subjectName: workloadConflict.subject_name,
+                            },
+                        });
+                    }
+                    workloadSkipped.push(occurrenceDate);
+                    continue;
+                }
 
                 // Two ranges overlap when each starts before the other ends.
                 // Touching ends (4:00–5:00 then 5:00–5:30) is not an overlap.
@@ -447,7 +483,7 @@ const ConsultationModel = {
             }
 
             await conn.commit();
-            return { count: totalInserted, recurrenceId, skipped };
+            return { count: totalInserted, recurrenceId, skipped, workloadSkipped };
         } catch (err) {
             await conn.rollback();
             throw err;
@@ -609,6 +645,24 @@ const ConsultationModel = {
             const [[user]] = await conn.execute('SELECT id FROM users WHERE public_id = ?', [publicId]);
             if (!user) throw new Error('Instructor not found');
 
+            const dayName = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][
+                new Date(date + 'T00:00:00').getDay()
+            ];
+            const workloadConflict = await WorkloadModel.findConflict(
+                publicId,
+                dayName,
+                timeToSlotIndex(startTime),
+                timeToSlotIndex(endTime),
+                conn
+            );
+            if (workloadConflict) {
+                await conn.rollback();
+                return {
+                    error: 'WORKLOAD_CONFLICT',
+                    detail: `${workloadConflict.subject_code ? workloadConflict.subject_code + ' — ' : ''}${workloadConflict.subject_name}`,
+                };
+            }
+
             const [[exact]] = await conn.execute(
                 `SELECT ch.id, ch.status,
                         (SELECT COUNT(*) FROM appointments a
@@ -650,9 +704,6 @@ const ConsultationModel = {
                 return { error: 'OVERLAP', detail: `${to12Hour(overlap.start_time)} – ${to12Hour(overlap.end_time)}` };
             }
 
-            const dayName = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][
-                new Date(date + 'T00:00:00').getDay()
-            ];
             const [ins] = await conn.execute(
                 `INSERT INTO consultation_hours
                     (instructor_id, day_of_the_week, consultation_date, start_time, end_time, status)

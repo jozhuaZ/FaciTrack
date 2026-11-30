@@ -7,7 +7,7 @@ const AuditLogModel = require('../models/AuditLogModel');
 const StudentSettingsModel = require('../models/StudentSettingsModel');
 const { buildStudentUser } = require('../utils/sessionUser');
 const { to12Hour } = require('../utils/timeFormat');
-const { isSameDayOrPast, todayDateKey } = require('../services/scheduling');
+const { isSameDayOrPast, todayDateKey, tomorrowDateKey } = require('../services/scheduling');
 
 /**
  * A non-available availability_status is a "right now" signal, so it only bars
@@ -15,8 +15,7 @@ const { isSameDayOrPast, todayDateKey } = require('../services/scheduling');
  */
 function statusBlocksSlot(availabilityStatus, slotDate) {
     if (!availabilityStatus || availabilityStatus === 'available') return false;
-    const today = new Date();
-    const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const todayKey = todayDateKey();
     return String(slotDate).slice(0, 10) === todayKey;
 }
 
@@ -31,11 +30,10 @@ function localDateKey(d) {
 }
 
 function getTwoWeekWindow() {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const dayOfWeek = today.getDay();
-    const windowStart = new Date(today);
-    windowStart.setDate(today.getDate() - dayOfWeek);
+    // Advance booking opens at tomorrow. The Sunday-based calendar window was
+    // only useful for the old display, but included today/past dates that had
+    // to be closed again separately.
+    const windowStart = new Date(`${tomorrowDateKey()}T00:00:00`);
     const windowEnd = new Date(windowStart);
     windowEnd.setDate(windowStart.getDate() + 13);
     return { windowStart, windowEnd };

@@ -92,6 +92,44 @@
 /* ── Faculty card grid — 8 per row ── */
 .fs-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:1rem}
 
+/* ── Full-screen room cards ── */
+.fs-room-grid{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));
+  gap:.875rem;align-items:start;
+}
+.fs-room-card{
+  background:#fff;border:1.5px solid #dbe3ec;border-radius:12px;
+  box-shadow:0 2px 8px rgba(15,23,42,.06);overflow:hidden;
+}
+.fs-room-card.occupied{border-color:#93b4f5}
+.fs-room-box{
+  min-height:72px;padding:.85rem 1rem;display:flex;align-items:center;
+  justify-content:space-between;gap:.75rem;background:#f8fafc;
+  border-bottom:1px solid #e2e8f0;
+}
+.fs-room-card.occupied .fs-room-box{background:#2563eb;color:#fff;border-bottom-color:#1d4ed8}
+.fs-room-name{font-size:.95rem;font-weight:800;line-height:1.2;margin:0}
+.fs-room-meta{font-size:.7rem;font-weight:600;margin:.25rem 0 0;color:#64748b}
+.fs-room-card.occupied .fs-room-meta{color:rgba(255,255,255,.82)}
+.fs-room-count{
+  flex-shrink:0;min-width:28px;height:28px;border-radius:999px;
+  display:flex;align-items:center;justify-content:center;
+  background:#e2e8f0;color:#475569;font-size:.72rem;font-weight:800;
+}
+.fs-room-card.occupied .fs-room-count{background:rgba(255,255,255,.22);color:#fff}
+.fs-room-people{min-height:62px;padding:.65rem .75rem;display:flex;flex-direction:column;gap:.45rem}
+.fs-room-person{display:flex;align-items:center;gap:.55rem}
+.fs-room-avatar{
+  width:34px;height:34px;border-radius:50%;overflow:hidden;flex-shrink:0;
+  display:flex;align-items:center;justify-content:center;
+  background:#dbeafe;color:#1d4ed8;font-size:.68rem;font-weight:800;
+  border:1px solid #bfdbfe;
+}
+.fs-room-avatar img{width:100%;height:100%;object-fit:cover}
+.fs-room-person-name{font-size:.78rem;font-weight:700;color:#1e293b;line-height:1.25}
+.fs-room-person-time{font-size:.68rem;font-weight:600;color:#94a3b8;margin-top:.12rem}
+.fs-room-empty{font-size:.75rem;color:#94a3b8;margin:.15rem 0;font-style:italic}
+
 /* ── Individual card ── */
 .fs-card{
   width:100%;flex-shrink:0;border-radius:14px;overflow:hidden;
@@ -605,9 +643,11 @@
       <p class="fs-no-results" id="fsPresenceNote" style="padding:.5rem 0 1rem">Presence monitoring is not active yet — these are the department's instructors and their self-reported availability.</p>
       <% } %>
 
+
       <%# Rendered by JS so the board can follow the room selected on the Rooms
           view; see renderBoard(). %>
       <div class="fs-grid" id="fsGrid"></div>
+      <div class="fs-room-grid" id="fsRoomGrid"></div>
 
       <% if (!faculty.length) { %>
       <p class="fs-no-results">No faculty in this department yet.</p>
@@ -737,7 +777,8 @@
   function currentList(){
     var status = document.getElementById('filterStatus').value;
     var q = (document.getElementById('facSearch').value || '').toLowerCase().trim();
-    return facultyData.filter(function(f){
+    var facultyList = Array.isArray(facultyData) ? facultyData : [];
+    return facultyList.filter(function(f){
       if (status !== 'all' && f.bleStatus !== status) return false;
       if (q && f.name.toLowerCase().indexOf(q) === -1 && String(f.position).toLowerCase().indexOf(q) === -1) return false;
       return true;
@@ -860,14 +901,17 @@
    * are installed — the room card says so rather than implying the room is empty.
    */
   function occupantsOf(room) {
-    return facultyData.filter(function(f){
+    var facultyList = Array.isArray(facultyData) ? facultyData : [];
+    if (!room) return [];
+    return facultyList.filter(function(f){
       return f.bleStatus === 'in-room' && String(f.detectedRoomId) === String(room.id);
     });
   }
 
   /** Faculty whose base office this room is — known without any BLE at all. */
   function assignedTo(room) {
-    return facultyData.filter(function(f){ return String(f.baseRoomId) === String(room.id); });
+    var facultyList = Array.isArray(facultyData) ? facultyData : [];
+    return facultyList.filter(function(f){ return String(f.baseRoomId) === String(room.id); });
   }
 
   function renderRooms(){
@@ -987,6 +1031,7 @@
   // ── View toggle ──
   // Cards stays the default, so nothing changes for anyone not looking for rooms
   function showView(name){
+    fsBoardMode = name === 'rooms' ? 'rooms' : 'faculty';
     var views = { cards: 'cardView', table: 'tableView', rooms: 'roomsView' };
     var buttons = { cards: 'btnCards', table: 'btnTable', rooms: 'btnRooms' };
     Object.keys(views).forEach(function(key){
@@ -1015,6 +1060,7 @@
   var fadeTimer = null;
   var closeBtn = document.getElementById('previewClose');
   var clockInterval = null;
+  var fsBoardMode = 'faculty';
 
   /* ── The travel and leave panels ──────────────────────────────────────
      Rendered here rather than on the server so a status changed while the
@@ -1072,8 +1118,9 @@
   }
 
   function renderBottomPanels() {
-    var travel = facultyData.filter(function (f) { return f.availability === 'travel'; });
-    var leave  = facultyData.filter(function (f) { return f.availability === 'leave'; });
+    var facultyList = Array.isArray(facultyData) ? facultyData : [];
+    var travel = facultyList.filter(function (f) { return f.availability === 'travel'; });
+    var leave  = facultyList.filter(function (f) { return f.availability === 'leave'; });
 
     // Alphabetical: a list that reorders itself as people move is unreadable.
     travel.sort(function (a, b) { return a.name.localeCompare(b.name); });
@@ -1108,82 +1155,131 @@
    */
   function renderBoard(){
     var grid = document.getElementById('fsGrid');
+    var roomGrid = document.getElementById('fsRoomGrid');
     if (!grid) return;
+    var facultyList = Array.isArray(facultyData) ? facultyData : [];
+    var rooms = Array.isArray(roomData) ? roomData : [];
 
     var room = selectedRoom();
-    var list = room
-      ? facultyData.filter(function(f){
+    var isRoomsMode = fsBoardMode === 'rooms';
+    grid.style.display = isRoomsMode ? 'none' : 'grid';
+    roomGrid.style.display = isRoomsMode ? 'grid' : 'none';
+    document.getElementById('fsLegend').style.display = isRoomsMode ? 'none' : '';
+
+    var note = document.getElementById('fsPresenceNote');
+    if (note) note.style.display = isRoomsMode ? 'none' : '';
+
+    if (isRoomsMode) {
+      document.getElementById('fsTitle').textContent = 'Room Monitoring';
+      var shownRooms = room ? [room] : rooms.slice();
+      var occupiedCount = 0;
+      shownRooms.forEach(function(r){
+        var occupants = occupantsOf(r);
+        occupiedCount += Array.isArray(occupants) ? occupants.length : 0;
+      });
+      document.getElementById('fsSubtitle').textContent =
+        (shownRooms.length || 0) + ' room' + ((shownRooms.length || 0) === 1 ? '' : 's') +
+        ' · ' + occupiedCount + ' instructor' + (occupiedCount === 1 ? '' : 's') + ' inside';
+
+      roomGrid.innerHTML = '';
+      shownRooms.forEach(function(r){
+        var occupants = occupantsOf(r);
+        var card = document.createElement('div');
+        card.className = 'fs-room-card' + (occupants.length ? ' occupied' : '');
+
+        var peopleHtml = occupants.length
+          ? occupants.map(function(f){
+              var face = f.photo
+                ? '<img src="' + esc(f.photo) + '" alt="">'
+                : esc(initials(f.name));
+              return '<div class="fs-room-person">' +
+                '<div class="fs-room-avatar">' + face + '</div>' +
+                '<div><p class="fs-room-person-name">' + esc(f.name) + '</p>' +
+                '<p class="fs-room-person-time">' + esc(f.bleLastDetected || 'Detected now') + '</p></div>' +
+              '</div>';
+            }).join('')
+          : '<p class="fs-room-empty">No one detected</p>';
+
+        card.innerHTML =
+          '<div class="fs-room-box">' +
+            '<div><p class="fs-room-name">' + esc(r.room_number) + '</p>' +
+            '<p class="fs-room-meta">' + esc(r.room_type || 'Room') + '</p></div>' +
+            '<span class="fs-room-count">' + occupants.length + '</span>' +
+          '</div>' +
+          '<div class="fs-room-people">' + peopleHtml + '</div>';
+
+        roomGrid.appendChild(card);
+      });
+
+      var empty = document.getElementById('fsNoResults');
+      if (empty) {
+        empty.style.display = (shownRooms.length || 0) ? 'none' : 'block';
+        empty.textContent = 'No rooms found.';
+      }
+    } else {
+      var list = [];
+      if (room) {
+        list = facultyList.filter(function(f){
           return f.bleStatus === 'in-room' && String(f.detectedRoomId) === String(room.id);
-        })
-      : facultyData.slice().sort(function(a, b){
-          // In-room first so a wall display leads with who is actually around
+        });
+      } else {
+        list = facultyList.slice().sort(function(a, b){
           var rank = { 'in-room': 0, 'out-of-room': 1, 'unknown': 2 };
           return (rank[a.bleStatus] - rank[b.bleStatus]) || a.name.localeCompare(b.name);
         });
-
-    document.getElementById('fsTitle').textContent = room ? room.room_number : 'Faculty Monitoring';
-    document.getElementById('fsSubtitle').textContent = room
-      ? room.room_type + ' · ' + list.length + ' inside'
-      : facultyData.length + ' instructor' + (facultyData.length === 1 ? '' : 's');
-    // The In/Out key means nothing on a board showing only people who are in
-    document.getElementById('fsLegend').style.display = room ? 'none' : '';
-
-    var note = document.getElementById('fsPresenceNote');
-    if (note) note.style.display = room ? 'none' : '';
-
-    grid.innerHTML = '';
-    list.forEach(function(f){
-      var cls = f.bleStatus === 'in-room' ? 'in' : (f.bleStatus === 'out-of-room' ? 'out' : 'unknown');
-      var card = document.createElement('div');
-      card.className = 'fs-card ' + cls;
-      card.dataset.name = f.name.toLowerCase();
-
-      // Current room, said plainly — never the office standing in for a detection
-      var whereText = f.bleStatus === 'in-room'
-        ? (f.detectedRoom || 'In a room')
-        : (f.bleStatus === 'out-of-room' ? 'Not in a room' : 'No presence data');
-
-      // A face is what makes this board readable from across a room — a wall
-      // of identical silhouettes is not. Initials stand in when there is no
-      // photo, rather than a generic outline that tells nobody anything.
-      var face = f.photo
-        ? '<img src="' + esc(f.photo) + '" alt="" loading="lazy">'
-        : '<span class="fs-initials">' + esc(initials(f.name)) + '</span>';
-
-      card.innerHTML =
-        '<div class="fs-photo">' + face + '</div>' +
-        '<p class="fs-name">' + esc(f.name) + '</p>' +
-        '<p class="fs-room">' + esc(room ? (f.bleLastDetected || 'just now') : whereText) + '</p>';
-
-      // A photo whose file has gone missing must not leave an empty circle —
-      // the row can outlive the upload.
-      var img = card.querySelector('.fs-photo img');
-      if (img) {
-        img.addEventListener('error', function () {
-          img.remove();
-          var holder = card.querySelector('.fs-photo');
-          if (holder && !holder.querySelector('.fs-initials')) {
-            var span = document.createElement('span');
-            span.className = 'fs-initials';
-            span.textContent = initials(f.name);
-            holder.appendChild(span);
-          }
-        });
       }
 
-      grid.appendChild(card);
-    });
+      document.getElementById('fsTitle').textContent = room ? room.room_number : 'Faculty Monitoring';
+      var listCount = Array.isArray(list) ? list.length : 0;
+      document.getElementById('fsSubtitle').textContent = room
+        ? room.room_type + ' · ' + listCount + ' inside'
+        : (Array.isArray(facultyList) ? facultyList.length : 0) + ' instructor';
+
+      grid.innerHTML = '';
+      (Array.isArray(list) ? list : []).forEach(function(f){
+        var cls = f.bleStatus === 'in-room' ? 'in' : (f.bleStatus === 'out-of-room' ? 'out' : 'unknown');
+        var card = document.createElement('div');
+        card.className = 'fs-card ' + cls;
+        card.dataset.name = f.name.toLowerCase();
+        var whereText = f.bleStatus === 'in-room'
+          ? (f.detectedRoom || 'In a room')
+          : (f.bleStatus === 'out-of-room' ? 'Not in a room' : 'No presence data');
+        var face = f.photo
+          ? '<img src="' + esc(f.photo) + '" alt="" loading="lazy">'
+          : '<span class="fs-initials">' + esc(initials(f.name)) + '</span>';
+
+        card.innerHTML =
+          '<div class="fs-photo">' + face + '</div>' +
+          '<p class="fs-name">' + esc(f.name) + '</p>' +
+          '<p class="fs-room">' + esc(room ? (f.bleLastDetected || 'just now') : whereText) + '</p>';
+
+        var img = card.querySelector('.fs-photo img');
+        if (img) {
+          img.addEventListener('error', function () {
+            img.remove();
+            var holder = card.querySelector('.fs-photo');
+            if (holder && !holder.querySelector('.fs-initials')) {
+              var span = document.createElement('span');
+              span.className = 'fs-initials';
+              span.textContent = initials(f.name);
+              holder.appendChild(span);
+            }
+          });
+        }
+        grid.appendChild(card);
+      });
+
+      var empty = document.getElementById('fsNoResults');
+      if (empty) {
+        empty.style.display = listCount ? 'none' : 'block';
+        empty.textContent = room
+          ? 'No one is currently detected in ' + room.room_number + '.'
+          : 'No instructor found.';
+      }
+    }
 
     // The bottom panels follow the same data, so they refresh together.
     renderBottomPanels();
-
-    var empty = document.getElementById('fsNoResults');
-    if (empty) {
-      empty.style.display = list.length ? 'none' : 'block';
-      empty.textContent = room
-        ? 'No one is currently detected in ' + room.room_number + '.'
-        : 'No instructor found.';
-    }
   }
 
   document.getElementById('roomSelectClear').addEventListener('click', function(){
@@ -1204,13 +1300,25 @@
   }
 
   function openPreview(){
-    // Redraw on open so the board reflects whichever room is selected now
-    renderBoard();
+    // Open the overlay first so it is always possible to close/exit even if
+    // a live data source has not arrived yet.
+    var roomsView = document.getElementById('roomsView');
+    fsBoardMode = roomsView && roomsView.style.display !== 'none' ? 'rooms' : 'faculty';
     document.getElementById('previewOverlay').classList.add('open');
     document.body.style.overflow = 'hidden';
     showChrome();
     updateBoardClock();
     clockInterval = setInterval(updateBoardClock, 1000);
+    try {
+      renderBoard();
+    } catch (err) {
+      console.error('[Faculty Full Screen] Could not draw the monitor board:', err);
+      var empty = document.getElementById('fsNoResults');
+      if (empty) {
+        empty.style.display = 'block';
+        empty.textContent = 'The monitoring board could not load its data. Please close and try again.';
+      }
+    }
   }
   function closePreview(){
     document.getElementById('previewOverlay').classList.remove('open');

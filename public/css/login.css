@@ -115,14 +115,33 @@ body:has(.login-main) main {
     flex-shrink: 0;
 }
 
-/* ── FACITRACK LOGO ── */
-.login-brand-logo {
-    height: 48px;
+/* ── LOGIN BRANDING — school and system logos ── */
+.login-brand-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.25rem;
+    margin-bottom: 0.75rem;
+    padding-bottom: 0.625rem;
+    border-bottom: 1px solid rgba(10, 61, 98, 0.12);
+}
+
+.login-school-logo,
+.login-system-logo {
     width: auto;
-    max-width: 180px;
     object-fit: contain;
-    margin-bottom: 0.5rem;
     flex-shrink: 0;
+}
+
+.login-school-logo {
+    height: 54px;
+    max-width: 54px;
+}
+
+.login-system-logo {
+    height: 46px;
+    max-width: 190px;
 }
 
 /* ── CARD HEADER ── */
@@ -507,9 +526,20 @@ body:has(.login-main) main {
         height: 20px;
     }
 
-    .login-brand-logo {
+    .login-brand-row {
+        gap: 0.75rem;
+        margin-bottom: 0.625rem;
+        padding-bottom: 0.5rem;
+    }
+
+    .login-school-logo {
+        height: 44px;
+        max-width: 44px;
+    }
+
+    .login-system-logo {
         height: 38px;
-        max-width: 130px;
+        max-width: 150px;
     }
 
     .form-input {
