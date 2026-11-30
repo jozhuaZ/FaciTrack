@@ -201,15 +201,15 @@
 }
 
 /* ── Load more ── */
+/* Count and button stacked on the page's centre line */
 .mk-list-footer {
-    display: flex; align-items: center; justify-content: space-between;
-    gap: .75rem; flex-wrap: wrap; margin-top: 1.25rem;
+    display: flex; flex-direction: column; align-items: center;
+    gap: .6rem; margin-top: 1.25rem; text-align: center;
 }
 .mk-list-count {
     margin: 0; font-size: .78rem; color: var(--gray-500);
 }
 .mk-load-more {
-    margin-left: auto;
     padding: .55rem 1.35rem; border-radius: var(--radius-md);
     border: 1.5px solid var(--gray-300); background: #fff; color: var(--gray-700);
     font-family: var(--font-body); font-size: .78rem; font-weight: 700;
