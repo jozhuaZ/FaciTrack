@@ -411,6 +411,8 @@ router.post('/appointments/approve-all', InstructorController.approveAllAppointm
 router.post('/appointments/complete-all', InstructorController.completeAllAppointments);
 router.post('/appointments/:id/approve', InstructorController.approveAppointment);
 router.post('/appointments/:id/decline', InstructorController.declineAppointment);
+// Call off an approved (or pending) consultation; the student is told and can rebook
+router.post('/appointments/:id/cancel', InstructorController.cancelAppointment);
 router.post('/appointments/:id/complete', InstructorController.completeAppointment);
 // The CCS consultation log form for a completed consultation, as a PDF
 router.get('/appointments/:id/consultation-form', InstructorController.getConsultationForm);
@@ -442,6 +444,10 @@ router.get('/consultation-schedule', InstructorController.renderConsultationPage
 
 // Slot management
 router.post('/schedule/save',       InstructorController.saveSlotBlock);
+// Consultation windows (flexible scheduling). Registered before the
+// /schedule/:slotId catch so "windows" is never read as a slot id.
+router.post('/schedule/windows/save',        InstructorController.saveWindow);
+router.delete('/schedule/windows/:windowId', InstructorController.deleteWindow);
 router.delete('/schedule/:slotId',  InstructorController.deleteSlot);
 
 // Unavailability for consultation slots

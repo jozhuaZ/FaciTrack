@@ -10,6 +10,11 @@
         <div>
           <h1 class="page-title">Consultation Schedule</h1>
           <p class="page-subtitle">Manage your consultation availability</p>
+          <% if (flexibleMode) { %>
+            <p class="page-subtitle" style="margin-top:.25rem;font-size:.78rem;">
+              <strong>Flexible scheduling is on.</strong> New consultation time is published as a window: you set how many sessions it takes, and each student enters the time they need inside it.
+            </p>
+          <% } %>
         </div>
       </div>
       <%# The "Unavailable this week" banner used to sit here. It restated what
@@ -81,6 +86,14 @@
     <div class="modal-body">
       <input type="hidden" id="slotDay">
       <input type="hidden" id="slotEditIdx" value="-1">
+      <%# 'slot' = fixed, equal sessions (the original); 'window' = flexible
+          scheduling, where students type how long they need. Which one Add opens
+          follows the admin switch; editing follows what is being edited. %>
+      <input type="hidden" id="slotKind" value="slot">
+      <input type="hidden" id="slotEditWindowId" value="">
+      <p class="slot-split-preview" id="windowModeNote" style="display:none;margin:0 0 1rem;">
+        Students enter how long they need and get the earliest free time in this window.
+      </p>
       <div class="slot-conflict-warn" id="slotConflictWarn">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
         <span id="slotConflictText">This time overlaps an existing slot on the same day.</span>
@@ -112,7 +125,10 @@
         </div>
       </div>
       <div class="slot-form-group">
-        <label class="slot-form-label">Maximum Sessions <span style="font-weight:400;color:var(--gray-400)">(divides the time equally)</span></label>
+        <label class="slot-form-label">
+          <span id="capLabelSlot">Maximum Sessions <span style="font-weight:400;color:var(--gray-400)">(divides the time equally)</span></span>
+          <span id="capLabelWindow" style="display:none">Sessions <span style="font-weight:400;color:var(--gray-400)">(the most this window takes)</span></span>
+        </label>
         <div class="slot-stepper">
           <button type="button" class="stepper-btn" id="stepperMinus" aria-label="Decrease">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -171,6 +187,12 @@
 <%- include('../../partials/script') %>
 <script>
 let slots = <%- JSON.stringify(consultationSlots || []) %>;
+// Flexible scheduling. FLEX_MODE is the admin switch: it decides whether Add
+// creates a window or fixed slots. Windows already published are listed and
+// manageable either way.
+const FLEX_MODE   = <%- JSON.stringify(Boolean(flexibleMode)) %>;
+const FLEX_LIMITS = <%- JSON.stringify(flexLimits) %>;
+let windows = <%- JSON.stringify(consultationWindows || []) %>;
 const DAYS      = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const DOW_SHORT = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const MONTHS    = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -380,6 +402,39 @@ function hasConflict(startMins, endMins) {
   return findConflict(timePickerState.selectedDay, startMins, endMins, editIdx) >= 0;
 }
 
+function modalKind() { return document.getElementById('slotKind').value; }
+function capacityLimit() { return modalKind() === 'window' ? FLEX_LIMITS.MAX_CAPACITY : 10; }
+
+/** Switch the one modal between a fixed-slot block and a flexible window. */
+function setModalKind(kind) {
+  const isWindow = kind === 'window';
+  document.getElementById('slotKind').value = kind;
+  document.getElementById('capLabelSlot').style.display   = isWindow ? 'none' : '';
+  document.getElementById('capLabelWindow').style.display = isWindow ? '' : 'none';
+  document.getElementById('windowModeNote').style.display = isWindow ? 'block' : 'none';
+  document.getElementById('confirmSlot').textContent = isWindow ? 'Save Window' : 'Save Slot';
+}
+
+/**
+ * "2 hours · up to 4 sessions · students enter how long they need" — and a warning
+ * in the same words the server refuses with (ConsultationWindowModel
+ * validateWindowShape), so Save is never a surprise.
+ */
+function updateWindowPreview(cap) {
+  const el = document.getElementById('slotSplitPreview');
+  const start = toMins(formatTimeFromState('start'));
+  const end   = toMins(formatTimeFromState('end'));
+  const total = end - start;
+  el.classList.remove('warn');
+
+  if (!Number.isFinite(total) || total <= 0) {
+    el.textContent = 'Pick an end time after the start time.';
+    return;
+  }
+  el.textContent = formatMinutes(total) + ' · up to ' + (cap === 1 ? '1 session' : cap + ' sessions') +
+    ' · students enter how long they need';
+}
+
 function validateTimeSelection() {
   const saveBtn = document.getElementById('confirmSlot');
   const minusBtn = document.getElementById('stepperMinus');
@@ -388,8 +443,9 @@ function validateTimeSelection() {
   const cap = Math.max(1, parseInt(capInput ? capInput.value : 1, 10) || 1);
 
   if (minusBtn) minusBtn.disabled = cap <= 1;
-  if (plusBtn)  plusBtn.disabled  = cap >= 10;
-  updateSplitPreview(cap);
+  if (plusBtn)  plusBtn.disabled  = cap >= capacityLimit();
+  if (modalKind() === 'window') updateWindowPreview(cap);
+  else updateSplitPreview(cap);
 
   if (saveBtn) {
     saveBtn.disabled = false;
@@ -409,7 +465,7 @@ function initializeTimePicker(day, date, slot) {
   if (date && modalTitle) {
     const dateStr = MONTHS[date.getMonth()] + ' ' + date.getDate() + ', ' + date.getFullYear();
     const dayStr = DAYS[date.getDay()];
-    modalTitle.textContent = (slot ? 'Edit' : 'Add') + ' Slot - ' + dayStr + ' | ' + dateStr;
+    modalTitle.textContent = (slot ? 'Edit' : 'Add') + (modalKind() === 'window' ? ' Window - ' : ' Slot - ') + dayStr + ' | ' + dateStr;
   }
   
   if (slot) {
@@ -580,7 +636,7 @@ function renderMiniCalendar() {
     // acted on — a past date's slots are history, not something to manage.
     if (!isPastDate(date)) {
       if (unavailDates && unavailDates[dateKey]) cell.classList.add('blocked');
-      else if (slots.some(s => s.date === dateKey)) cell.classList.add('has-slots');
+      else if (slots.some(s => s.date === dateKey) || windows.some(w => w.date === dateKey)) cell.classList.add('has-slots');
     }
 
     if (!isPastDate(date)) {
@@ -621,16 +677,18 @@ function renderWeekStrip(){
     var dateKey = toDateKeyJS(date);
     var isBlocked = !!(unavailDates && unavailDates[dateKey]);
 
-    const hasSlots = slots.some(s => s.date === dateKey); 
+    const windowCount = windows.filter(w => w.date === dateKey).length;
+    const hasSlots = slots.some(s => s.date === dateKey) || windowCount > 0;
 
     // Track if day has slots for availability check
-    if(daySlots.length){
+    if(daySlots.length || windows.some(w => w.day === dayName)){
       hasAvailability=true;
     }
 
     if (hasSlots && !isBlocked) card.classList.add('has-slots');
 
-    const slotCount = slots.filter(s => s.date === dateKey).length;
+    // A window counts as one entry, as a split block's sub-slots count each
+    const slotCount = slots.filter(s => s.date === dateKey).length + windowCount;
     card.innerHTML =
     '<div class="w-dow">' + DOW_SHORT[date.getDay()].toUpperCase() + '</div>' +
     '<div class="w-date' + (normalizeDate(date).getTime() === today.getTime() ? ' today' : '') + '">' + date.getDate() + '</div>' +
@@ -641,13 +699,13 @@ function renderWeekStrip(){
         (!isPastDate(date) ?
             '<button class="w-add-btn" type="button" onclick="event.stopPropagation();openAddModal(\'' + dayName + '\',new Date(' + date.getTime() + '))">' +
                 '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>' +
-                ' Add Slot' +
+                ' ' + ADD_LABEL +
             '</button>'
         : '')
     : (!isPastDate(date) ?
         '<button class="w-add-btn" type="button" onclick="event.stopPropagation();openAddModal(\'' + dayName + '\',new Date(' + date.getTime() + '))">' +
             '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>' +
-            ' Add Slot' +
+            ' ' + ADD_LABEL +
         '</button>'
     : ''));
 
@@ -722,19 +780,27 @@ function refreshDayPanel() {
     }
 
     const groups = groupSlotsForDate(dateKey);
+    const dayWindows = windows.filter(w => w.date === dateKey);
 
-    if (!groups.length) {
+    if (!groups.length && !dayWindows.length) {
         const empty = document.createElement('div');
         empty.className = 'dsp-empty';
         empty.innerHTML =
             '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#d1d5db" stroke-width="1.5"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>' +
             '<span>No slots for ' + esc(activePanelDay) + '.</span>' +
-            '<span style="font-size:.75rem">Click <strong>+ Add Slot</strong> on the day card to add one.</span>';
+            '<span style="font-size:.75rem">Click <strong>+ ' + ADD_LABEL + '</strong> on the day card to add one.</span>';
         body.appendChild(empty);
         return;
     }
 
-    groups.forEach(function(group) {
+    // Fixed blocks and windows, in the order they happen
+    const entries = groups.map(g => ({ start: toMins(g.timeStart), group: g }))
+        .concat(dayWindows.map(w => ({ start: w.start, window: w })))
+        .sort((a, b) => a.start - b.start);
+
+    entries.forEach(function(entry) {
+        if (entry.window) { body.appendChild(renderWindowGroup(entry.window)); return; }
+        const group = entry.group;
         const bookedCount = group.subSlots.filter(s => s.isBooked).length;
         const closedCount = group.subSlots.filter(s => s.status === 'closed').length;
         const totalCount  = group.subSlots.length;
@@ -806,6 +872,132 @@ function refreshDayPanel() {
         groupEl.appendChild(grid);
         body.appendChild(groupEl);
     });
+}
+
+/* -- Consultation windows (flexible scheduling) -- */
+const ADD_LABEL = FLEX_MODE ? 'Add Window' : 'Add Slot';
+
+/** The free stretches of a window between its bookings and holds. */
+function windowGaps(w) {
+  const taken = w.occupied.slice().sort((a, b) => a.start - b.start);
+  const gaps = [];
+  let cursor = w.start;
+  taken.forEach(function (o) {
+    if (o.start > cursor) gaps.push([cursor, o.start]);
+    cursor = Math.max(cursor, o.end);
+  });
+  if (w.end > cursor) gaps.push([cursor, w.end]);
+  return gaps;
+}
+
+/**
+ * One window in the day panel: its range and limits in the header, then each
+ * booking (a link to it, as a fixed slot's card is) and the time still free.
+ */
+function renderWindowGroup(w) {
+  const taken = w.bookedCount + w.heldCount;
+  const isFull = w.remaining <= 0;
+  const el = document.createElement('div');
+  el.className = 'dsp-slot-group';
+
+  const header = document.createElement('div');
+  header.className = 'dsp-slot-group-header';
+  header.innerHTML =
+    '<span class="dsp-slot-range">' + esc(w.timeStart) + ' &ndash; ' + esc(w.timeEnd) + '</span>' +
+    '<div style="display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;justify-content:flex-end">' +
+      '<span class="dsp-slot-badge open" title="Students enter how long they need">Flexible</span>' +
+      '<span style="font-size:.72rem;color:#6b7280;">' + w.bookedCount + '/' + w.capacity + ' booked' +
+        (w.heldCount ? ' &middot; ' + w.heldCount + ' being booked' : '') +
+        '</span>' +
+      (isFull ? '<span class="dsp-slot-badge full">Full</span>' : '') +
+      '<button class="dsp-slot-action-btn" type="button" title="Edit window" data-act="edit">' +
+        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>' +
+      '</button>' +
+      '<button class="dsp-slot-action-btn delete" type="button" title="Delete window" data-act="delete">' +
+        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>' +
+      '</button>' +
+    '</div>';
+  header.querySelector('[data-act="edit"]').addEventListener('click', function () { editWindow(w.id); });
+  header.querySelector('[data-act="delete"]').addEventListener('click', function () { deleteWindow(w.id); });
+  el.appendChild(header);
+
+  const grid = document.createElement('div');
+  grid.className = 'dsp-subslot-grid';
+  w.occupied.forEach(function (o, i) {
+    const booked = o.kind === 'booked';
+    const card = document.createElement('div');
+    card.className = 'dsp-subslot-card booked';
+    card.innerHTML =
+      '<div class="dsp-subslot-header">' +
+        '<span class="dsp-subslot-num">' + (i + 1) + '</span>' +
+        '<span class="dsp-subslot-time">' + esc(o.timeStart) + ' &ndash; ' + esc(o.timeEnd) + '</span>' +
+      '</div>' +
+      '<div class="dsp-subslot-student">' +
+        '<span class="dsp-subslot-student-name">' + (booked ? (o.appointmentStatus === 'pending' ? 'Requested' : 'Booked') : 'Being booked') + '</span>' +
+        (booked ? '<button class="dsp-subslot-search-btn" type="button">View</button>' : '') +
+      '</div>';
+    if (booked && o.appointmentId) {
+      card.classList.add('clickable');
+      card.setAttribute('role', 'button');
+      card.setAttribute('tabindex', '0');
+      card.title = 'Open this appointment';
+      const open = function () { openAppointment(o.appointmentId); };
+      card.addEventListener('click', open);
+      card.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+      });
+    }
+    grid.appendChild(card);
+  });
+  if (grid.children.length) el.appendChild(grid);
+
+  const gaps = windowGaps(w);
+  const free = document.createElement('p');
+  free.className = 'slot-split-preview';
+  free.style.margin = '.6rem 0 0';
+  free.textContent = isFull
+    ? 'No sessions left.'
+    : !gaps.length
+      ? 'No free time is left.'
+      : (taken ? 'Still free: ' : 'Open for booking: ') +
+        gaps.map(g => formatTimeValue(g[0]) + ' – ' + formatTimeValue(g[1])).join(', ');
+  el.appendChild(free);
+  return el;
+}
+
+function editWindow(id) {
+  const w = windows.find(x => x.id === id);
+  if (!w) return;
+  setModalKind('window');
+  document.getElementById('slotEditIdx').value = -1;
+  document.getElementById('slotEditWindowId').value = w.id;
+  document.getElementById('slotDay').value = w.day;
+  document.getElementById('slotMaxCapacity').value = w.capacity;
+  document.getElementById('repeatGroup').style.display = 'none';
+  const date = new Date(w.date + 'T00:00:00');
+  document.getElementById('slotModal').dataset.date = date.getTime();
+  document.getElementById('slotConflictWarn').classList.remove('show');
+  initializeTimePicker(w.day, date, w);
+  document.getElementById('slotModal').classList.add('show');
+}
+
+async function deleteWindow(id) {
+  const w = windows.find(x => x.id === id);
+  if (!w) return;
+  if (!confirm('Delete the ' + w.timeStart + ' – ' + w.timeEnd + ' consultation window?')) return;
+  try {
+    const res = await fetch('/instructor/schedule/windows/' + id, { method: 'DELETE' });
+    const data = await res.json().catch(() => ({}));
+    if (!data.success) {
+      showToast('error', 'Cannot Delete', data.error || 'The window could not be deleted.');
+      return;
+    }
+    windows = windows.filter(x => x.id !== id);
+    renderMiniCalendar(); renderWeekStrip(); refreshDayPanel();
+    showToast('success', 'Deleted', data.message);
+  } catch (err) {
+    showToast('error', 'Error', 'Network error. Please try again.');
+  }
 }
 
 function hideDayPanel(){
@@ -1001,6 +1193,8 @@ document.getElementById('slotViewEditBtn').addEventListener('click',function(){
 function editSlot(idx){
   const slot=slots[idx];
   if(!slot) return;
+  setModalKind('slot');
+  document.getElementById('slotEditWindowId').value='';
   document.getElementById('slotDay').value=slot.day;
   document.getElementById('slotEditIdx').value=idx;
   document.getElementById('slotMaxCapacity').value=slot.maxCapacity||3;
@@ -1059,10 +1253,13 @@ async function deleteSlot(slotId) {
 
 /* -- Open Add modal -- */
 function openAddModal(day, date){
+  // The admin switch decides what a new entry is
+  setModalKind(FLEX_MODE ? 'window' : 'slot');
+  document.getElementById('slotEditWindowId').value='';
   document.getElementById('slotEditIdx').value=-1;
   document.getElementById('slotConflictWarn').classList.remove('show');
   document.getElementById('slotDay').value=day||'';
-  document.getElementById('slotModalTitle').textContent='Add Slot'+(day?' - '+day:'');
+  document.getElementById('slotModalTitle').textContent=ADD_LABEL+(day?' - '+day:'');
   document.getElementById('repeatGroup').style.display = 'block';
   document.getElementById('slotRepeatWeeks').value='1';
   paintRepeatWeeks(true);
@@ -1084,9 +1281,10 @@ function paintRepeatWeeks(rewrite) {
   if (rewrite) input.value = weeks;
 
   const day = document.getElementById('slotDay').value;
+  const noun = modalKind() === 'window' ? 'window' : 'slot';
   preview.textContent = weeks <= 1
     ? 'Creates this date only.'
-    : 'Creates a slot' + (day ? ' every ' + day : ' each week') + ' for ' + weeks + ' weeks.';
+    : 'Creates a ' + noun + (day ? ' every ' + day : ' each week') + ' for ' + weeks + ' weeks.';
 }
 
 /* -- Save -- */
@@ -1106,17 +1304,33 @@ async function saveSlotBlock(date, day, timeStart, timeEnd, maxCapacity, repeatW
   return true;
 }
 
+async function saveWindow(body) {
+  const res = await fetch('/instructor/schedule/windows/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!data.success) {
+      const title = res.status === 409 ? 'Time not available' : 'Not saved';
+      showToast('error', title, (data.error && data.error.message) || 'Failed to save the window.');
+      return false;
+  }
+  showToast('success', 'Saved', data.message);
+  return true;
+}
+
 /* -- Confirm (Add / Edit) -- */
 document.getElementById('confirmSlot').addEventListener('click', async function() {
   // Check if button is disabled
   if(this.disabled) {
     return;
   }
-  
+
     const day         = document.getElementById('slotDay').value;
     const timeStart   = formatTimeFromState('start');
     const timeEnd     = formatTimeFromState('end');
-    const maxCapacity = Math.max(1, Math.min(10, parseInt(document.getElementById('slotMaxCapacity').value, 10) || 1));
+    const maxCapacity = Math.max(1, Math.min(capacityLimit(), parseInt(document.getElementById('slotMaxCapacity').value, 10) || 1));
     const editIdx     = parseInt(document.getElementById('slotEditIdx').value, 10);
     // Editing replaces one occurrence; only a brand-new slot repeats, for the
     // number of weeks the instructor entered in this modal.
@@ -1143,12 +1357,23 @@ document.getElementById('confirmSlot').addEventListener('click', async function(
         return;
     }
 
-    // Editing: the server swaps the old slot for the new one in one step. It
-    // used to be deleted here first, so an edit the server then refused (an
-    // overlap, say) left the slot gone.
-    const replaceSlotId = (editIdx >= 0 && slots[editIdx]?.id) ? slots[editIdx].id : null;
-
-    const ok = await saveSlotBlock(slotDate, day, timeStart, timeEnd, maxCapacity, repeatWeeks, replaceSlotId);
+    let ok;
+    if (modalKind() === 'window') {
+      const replaceWindowId = document.getElementById('slotEditWindowId').value || null;
+      ok = await saveWindow({
+        date: slotDate, day, timeStart, timeEnd,
+        capacity: maxCapacity,
+        repeatWeeks: replaceWindowId ? 1
+          : Math.max(1, Math.min(52, parseInt(document.getElementById('slotRepeatWeeks').value, 10) || 1)),
+        replaceWindowId,
+      });
+    } else {
+      // Editing: the server swaps the old slot for the new one in one step. It
+      // used to be deleted here first, so an edit the server then refused (an
+      // overlap, say) left the slot gone.
+      const replaceSlotId = (editIdx >= 0 && slots[editIdx]?.id) ? slots[editIdx].id : null;
+      ok = await saveSlotBlock(slotDate, day, timeStart, timeEnd, maxCapacity, repeatWeeks, replaceSlotId);
+    }
     if (!ok) return;
 
     document.getElementById('slotModal').classList.remove('show');
@@ -1166,7 +1391,7 @@ populateTimeSelects();
   const capInput = document.getElementById('slotMaxCapacity');
   function updateStepper(delta) {
     let val = parseInt(capInput.value, 10) || 1;
-    val = Math.min(10, Math.max(1, val + delta));
+    val = Math.min(capacityLimit(), Math.max(1, val + delta));
     capInput.value = val;
     validateTimeSelection();
   }

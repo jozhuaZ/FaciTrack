@@ -34,6 +34,20 @@ const DEFINITIONS = {
         type: 'time', env: 'MAKEUP_DAY_END', fallback: '21:00',
         label: 'Make-up class latest end',
     },
+    /*
+     * Flexible consultation scheduling. Off: an instructor's Add Slot splits a
+     * block into equal fixed slots, as it always has. On: Add Slot publishes a
+     * window with a number of sessions, and each student types the start and
+     * end they need inside it.
+     *
+     * It decides only what an instructor CREATES. Slots and windows already
+     * published stay bookable either way, so flipping it never strands an open
+     * slot or a booking. See migrations/2026-11-30-flexible-scheduling.sql.
+     */
+    flexible_scheduling_enabled: {
+        type: 'bool', fallback: false,
+        label: 'Flexible consultation scheduling',
+    },
     email_enabled: {
         type: 'bool', env: 'EMAIL_ENABLED', fallback: false,
         label: 'Email notifications',

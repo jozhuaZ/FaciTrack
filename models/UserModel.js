@@ -128,7 +128,14 @@ const UserModel = {
                 start_time
             FROM consultation_hours
             WHERE status = 'Available'
-            AND consultation_date > CURDATE() 
+            AND window_id IS NULL      -- a carved booking slot is not an opening
+            AND consultation_date > CURDATE()
+            UNION ALL
+            -- Flexible windows (the student page works out the free time in them)
+            SELECT instructor_id, consultation_date, day_of_the_week, start_time
+            FROM consultation_windows
+            WHERE status = 'open'
+            AND consultation_date > CURDATE()
             ORDER BY consultation_date ASC, start_time ASC
         ) next_slot ON u.id = next_slot.instructor_id
         WHERE u.role = 'Instructor'

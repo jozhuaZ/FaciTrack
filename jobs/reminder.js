@@ -197,6 +197,15 @@ async function sendMissingLinkNudges() {
     }
 }
 
+/**
+ * Flexible scheduling: a student who entered a time in a window and then left
+ * without booking leaves a carved slot behind. It is already treated as free
+ * the moment the hold lapses; this only tidies the row away.
+ */
+async function pruneLapsedWindowHolds() {
+    return require('../models/ConsultationWindowModel').pruneAll();
+}
+
 function startReminderJob() {
     // Upcoming-consultation reminders — needs minute precision
     cron.schedule('* * * * *', async () => {
@@ -217,6 +226,11 @@ function startReminderJob() {
             await expireUndecidedMakeups();
         } catch (err) {
             console.error('[ReminderJob] Expiring make-up requests failed:', err);
+        }
+        try {
+            await pruneLapsedWindowHolds();
+        } catch (err) {
+            console.error('[ReminderJob] Pruning lapsed window holds failed:', err);
         }
     });
 
@@ -272,3 +286,4 @@ module.exports.sendMissingLinkNudges = sendMissingLinkNudges;
 module.exports.sendPendingRequestNudges = sendPendingRequestNudges;
 module.exports.expireUnansweredRequests = expireUnansweredRequests;
 module.exports.expireUndecidedMakeups = expireUndecidedMakeups;
+module.exports.pruneLapsedWindowHolds = pruneLapsedWindowHolds;

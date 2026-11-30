@@ -64,6 +64,24 @@
                             </div>
 
                             <hr class="settings-divider">
+                            <p class="settings-subhead">Consultation scheduling</p>
+
+                            <div class="settings-toggle-row">
+                                <div>
+                                    <p class="settings-toggle-label">Flexible consultation scheduling</p>
+                                    <p class="settings-toggle-desc">
+                                        Off: instructors split a block into equal fixed slots, and students pick one.
+                                        On: instructors publish a consultation window and how many sessions it takes; each student types how long they need and is given the earliest free time in it that fits.
+                                        Slots and windows already published stay bookable either way.
+                                    </p>
+                                </div>
+                                <label class="toggle-switch">
+                                    <input type="checkbox" id="flexibleSchedulingEnabled" <%= settings.flexible_scheduling_enabled ? 'checked' : '' %>>
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+
+                            <hr class="settings-divider">
                             <p class="settings-subhead">Make-up classes</p>
 
                             <div class="settings-field">

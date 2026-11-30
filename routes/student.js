@@ -323,6 +323,8 @@ router.get('/faculty/:id/slot-status', StudentController.getSlotStatus);
 router.post('/schedule/reserve/:slotId', StudentController.createSlotReservation);
 router.post('/schedule/reserve/:slotId/extend', StudentController.extendSlotReservation);
 router.delete('/schedule/reserve/:slotId', StudentController.deleteSlotReservation);
+// Flexible scheduling: the student enters a start and end inside a window
+router.post('/windows/:windowId/reserve', StudentController.reserveWindowTime);
 
 router.get('/faculty/schedule/:slotId/book', StudentController.renderFacultyFormConsultationPage);
 router.post('/faculty/schedule/:slotId/book', StudentController.submitBooking);

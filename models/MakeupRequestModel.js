@@ -199,6 +199,8 @@ const MakeupRequestModel = {
         });
 
         // 4. The instructor's consultation hours and live appointments that day
+        // Flexible windows are consultation hours too: the bookings carved
+        // from one are rows here, and the window itself covers the free time
         const [slots] = await conn.execute(
             `SELECT ch.start_time, ch.end_time,
                     (SELECT COUNT(*) FROM appointments a
@@ -207,8 +209,14 @@ const MakeupRequestModel = {
                FROM consultation_hours ch
               WHERE ch.instructor_id = ?
                 AND ch.consultation_date = ?
-                AND ch.status <> 'closed'`,
-            [instructorInternalId, classDate]
+                AND ch.status <> 'closed'
+             UNION ALL
+             SELECT cw.start_time, cw.end_time, 0 AS booked
+               FROM consultation_windows cw
+              WHERE cw.instructor_id = ?
+                AND cw.consultation_date = ?
+                AND cw.status = 'open'`,
+            [instructorInternalId, classDate, instructorInternalId, classDate]
         );
         slots.forEach(s => {
             const sStart = timeToSlot(s.start_time);
@@ -830,8 +838,13 @@ async function loadBusyWindow(instructorId, minDate, maxDate, ignoreRequestId) {
         `SELECT consultation_date, start_time, end_time
            FROM consultation_hours
           WHERE instructor_id = ? AND status <> 'closed'
+            AND consultation_date BETWEEN ? AND ?
+         UNION ALL
+         SELECT consultation_date, start_time, end_time
+           FROM consultation_windows
+          WHERE instructor_id = ? AND status = 'open'
             AND consultation_date BETWEEN ? AND ?`,
-        [instructorId, minDate, maxDate]
+        [instructorId, minDate, maxDate, instructorId, minDate, maxDate]
     );
     hours.forEach(h => push(busy.instructorByDate, toDateKey(new Date(h.consultation_date)),
         [timeToSlot(h.start_time), timeToSlot(h.end_time)]));

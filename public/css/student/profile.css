@@ -1035,3 +1035,24 @@
                 justify-content: center;
             }
         }
+
+/* ── Flexible consultation windows ──
+   One card per window in the day panel: the range and places left, the free
+   stretches, and two time inputs the student fills in. Same green family as
+   the fixed slot buttons above, so the two read as the same kind of choice. */
+.window-card { display:flex; flex-direction:column; gap:.5rem; padding:.75rem .875rem; background:#fff; border:1.5px solid rgba(34,197,94,.3); border-radius:var(--radius-md); font-family:var(--font-body); font-size:.8125rem; color:var(--gray-800); }
+.window-card.closed { opacity:.55; background:var(--gray-50); border-color:var(--gray-200); color:var(--gray-400); }
+.window-card-head { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; }
+.window-card-range { font-weight:700; }
+.window-card-meta, .window-card-free, .window-card-taken { margin:0; font-size:.75rem; line-height:1.45; }
+.window-card-meta { color:var(--gray-600); }
+.window-card-free { color:#15803d; font-weight:600; }
+.window-card-taken { color:var(--gray-500); }
+.window-time-row { display:flex; gap:.75rem; flex-wrap:wrap; }
+.window-time-field { display:flex; flex-direction:column; gap:.25rem; flex:1 1 8rem; font-size:.6875rem; font-weight:700; color:var(--gray-600); text-transform:uppercase; letter-spacing:.04em; }
+.window-time-input { padding:.5rem .625rem; border:1.5px solid var(--gray-300); border-radius:var(--radius-md); font-family:var(--font-body); font-size:.875rem; color:var(--gray-800); background:#fff; text-transform:none; letter-spacing:normal; min-width:0; }
+.window-time-input:focus { outline:none; border-color:#16a34a; box-shadow:0 0 0 3px rgba(34,197,94,.15); }
+.window-time-msg { margin:0; font-size:.75rem; color:#15803d; min-height:1.1em; }
+.window-time-msg.warn { color:#b45309; }
+.window-continue { align-self:flex-start; padding:.55rem 1.25rem; font-size:.875rem; }
+.window-continue:disabled { background:var(--gray-300); cursor:not-allowed; }

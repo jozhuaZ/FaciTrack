@@ -102,4 +102,8 @@ const SlotReservation = {
     }
 };
 
+// How long a hold lasts between heartbeats. Windows place holds on the slots
+// they carve (models/ConsultationWindowModel.js), so they share this.
+SlotReservation.RESERVATION_MS = RESERVATION_MS;
+
 module.exports = SlotReservation;

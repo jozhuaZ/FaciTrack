@@ -1,5 +1,7 @@
 const pool = require('../configs/db');
 const ConsultationModel = require('../models/ConsultationModel');
+const ConsultationWindowModel = require('../models/ConsultationWindowModel');
+const appSettings = require('../services/app-settings');
 const AppointmentModel = require('../models/AppointmentModel');
 const UserModel = require('../models/UserModel');
 const AuditLogModel = require('../models/AuditLogModel');
@@ -102,6 +104,9 @@ function mapAppointmentRow(row) {
         courseSubject: row.course_subject,
         email: row.email,
         createdAt: row.created_at,
+        // Shown on declined and cancelled bookings
+        declineReason: row.decline_reason || null,
+        cancelledBy: row.cancelled_by || null,
     };
 }
 
@@ -113,7 +118,13 @@ const InstructorController = {
 
             const instructor = buildInstructorUser(req.session);
 
-            const grouped = await ConsultationModel.getSlotsByInstructorGrouped(instructorId);
+            const [grouped, consultationWindows, flexibleMode] = await Promise.all([
+                ConsultationModel.getSlotsByInstructorGrouped(instructorId),
+                // Windows already published are shown and managed whichever way
+                // the admin switch is set; the switch only decides what Add creates.
+                ConsultationWindowModel.getWindowsForInstructor(instructorId),
+                appSettings.get('flexible_scheduling_enabled'),
+            ]);
 
             const consultationSlots = [];
             grouped.forEach(group => {
@@ -140,6 +151,9 @@ const InstructorController = {
                 title: 'FaciTrack - Consultation Schedule',
                 instructor: instructor,
                 consultationSlots: consultationSlots,
+                consultationWindows,
+                flexibleMode: Boolean(flexibleMode),
+                flexLimits: ConsultationWindowModel.FLEX,
             });
         } catch (err) {
             console.error('[InstructorController.renderConsultationPage]', err);
@@ -169,9 +183,10 @@ const InstructorController = {
 
             // Refusals keep the { error: { message } } shape the page already reads.
             if (result.conflict) {
-                const { date: on, start, end } = result.conflict;
+                const { date: on, start, end, kind } = result.conflict;
+                const what = kind === 'window' ? 'consultation window' : 'slot';
                 return res.status(409).json({ success: false, error: {
-                    message: `That time overlaps your existing ${to12Hour(start)}–${to12Hour(end)} slot on ${formatFullDate(on)}. `
+                    message: `That time overlaps your existing ${to12Hour(start)}–${to12Hour(end)} ${what} on ${formatFullDate(on)}. `
                         + 'Pick a time that starts when that one ends, or edit that slot instead.',
                 } });
             }
@@ -223,6 +238,97 @@ const InstructorController = {
         } catch (err) {
             console.error('[InstructorController.saveSlotBlock]', err);
             res.status(500).json({ success: false, error: { message: err.message } });
+        }
+    },
+
+    /**
+     * Publish (or edit) a consultation window — flexible scheduling.
+     *
+     * Creating one needs the admin switch on. Editing one that already exists
+     * does not: windows published while it was on stay manageable after it is
+     * turned off, as they stay bookable.
+     */
+    async saveWindow(req, res) {
+        try {
+            const { date, day, timeStart, timeEnd, capacity, repeatWeeks, replaceWindowId } = req.body;
+            const editing = Boolean(replaceWindowId);
+
+            if (!editing && !(await appSettings.get('flexible_scheduling_enabled'))) {
+                return res.status(403).json({ success: false, error: {
+                    message: 'Flexible scheduling is switched off. Add a regular slot instead.',
+                } });
+            }
+
+            const parsedWeeks = parseInt(repeatWeeks, 10);
+            const weeks = editing ? 1 : (Number.isFinite(parsedWeeks) ? Math.max(1, Math.min(52, parsedWeeks)) : 1);
+
+            const result = await ConsultationWindowModel.saveWindow(req.session.userId, {
+                date, day, timeStart, timeEnd,
+                capacity: parseInt(capacity, 10),
+                repeatWeeks: weeks,
+                replaceWindowId: editing ? parseInt(replaceWindowId, 10) : null,
+            });
+
+            if (result.error) {
+                const status = result.error === 'NOT_FOUND' ? 404 : (result.error === 'INVALID' ? 422 : 409);
+                return res.status(status).json({ success: false, error: { message: result.message } });
+            }
+
+            try {
+                const instructor = await UserModel.getUserByPublicId(req.session.userId);
+                await AuditLogModel.log(instructor.internal_id, instructor.role,
+                    editing ? 'Edited consultation window' : 'Saved consultation window', 'consultation slot');
+            } catch (err) {
+                console.error('[AuditLog] Failed to log consultation window:', err);
+            }
+
+            let message = editing
+                ? 'Consultation window updated.'
+                : `Saved ${result.count} consultation window${result.count === 1 ? '' : 's'}.`;
+            if (result.skipped.length) {
+                message += ` Skipped ${result.skipped.length} week(s) that overlapped existing consultation time: `
+                    + result.skipped.map(formatFullDate).join(', ') + '.';
+            }
+            if (result.workloadSkipped.length) {
+                message += ` Skipped ${result.workloadSkipped.length} week(s) that conflicted with your workload timetable: `
+                    + result.workloadSkipped.map(formatFullDate).join(', ') + '.';
+            }
+            res.json({ success: true, message, skipped: result.skipped, workloadSkipped: result.workloadSkipped });
+        } catch (err) {
+            console.error('[InstructorController.saveWindow]', err);
+            res.status(500).json({ success: false, error: { message: 'Failed to save the consultation window.' } });
+        }
+    },
+
+    async deleteWindow(req, res) {
+        try {
+            const windowId = parseInt(req.params.windowId, 10);
+            const result = await ConsultationWindowModel.deleteWindow(req.session.userId, windowId);
+
+            if (!result.success) {
+                const message = result.reason === 'ACTIVE_APPOINTMENT'
+                    ? 'A student has an active booking in this window. Complete, cancel or reschedule it first.'
+                    : 'That window no longer exists.';
+                return res.status(409).json({ success: false, error: message });
+            }
+
+            try {
+                const instructor = await UserModel.getUserByPublicId(req.session.userId);
+                await AuditLogModel.log(instructor.internal_id, instructor.role, 'Deleted consultation window', 'consultation slot');
+            } catch (err) {
+                console.error('[AuditLog] Failed to log consultation window:', err);
+            }
+
+            res.json({
+                success: true,
+                softClosed: result.softClosed,
+                message: result.softClosed
+                    ? 'Window closed (kept for appointment history).'
+                    : 'Window deleted.',
+            });
+        } catch (err) {
+            console.error('[InstructorController.deleteWindow]', err);
+            res.status(500).json({ success: false, error: 'Failed to delete the consultation window.' });
         }
     },
 
@@ -1186,6 +1292,44 @@ const InstructorController = {
         } catch (err) {
             console.error('[InstructorController.completeAllAppointments]', err);
             res.status(500).json({ success: false, error: 'Failed to complete the consultations.' });
+        }
+    },
+
+    /**
+     * Cancel one appointment the instructor can no longer keep. A reason is
+     * required — the student reads it — and the student is told on every
+     * channel with the instructor's next open times.
+     */
+    async cancelAppointment(req, res) {
+        try {
+            const appointmentId = parseInt(req.params.id, 10);
+            const reason = String((req.body && req.body.reason) || '').trim();
+            if (!reason) {
+                return res.status(400).json({ success: false, error: 'A reason is required to cancel.' });
+            }
+
+            const result = await AppointmentModel.cancelByInstructor(appointmentId, req.session.userId, reason);
+            if (!result.success) {
+                const messages = {
+                    ALREADY_ENDED: 'This consultation has already ended. Mark it complete instead.',
+                    NOT_FOUND_OR_RESOLVED: 'Appointment not found or already resolved.',
+                };
+                return res.status(result.reason === 'ALREADY_ENDED' ? 409 : 404).json({
+                    success: false, error: messages[result.reason] || 'The appointment could not be cancelled.',
+                });
+            }
+
+            try {
+                const instructor = await UserModel.getUserByPublicId(req.session.userId);
+                await AuditLogModel.log(instructor.internal_id, instructor.role, 'Cancelled appointment', 'appointment');
+            } catch (err) {
+                console.error('[AuditLog] Failed to log appointment:', err);
+            }
+
+            res.json({ success: true });
+        } catch (err) {
+            console.error('[InstructorController.cancelAppointment]', err);
+            res.status(500).json({ success: false, error: 'Failed to cancel the appointment.' });
         }
     },
 

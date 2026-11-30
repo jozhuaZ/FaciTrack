@@ -2,6 +2,7 @@ const DepartmentModel = require('../models/DepartmentModel');
 const UserModel = require('../models/UserModel');
 const AppointmentModel = require('../models/AppointmentModel');
 const ConsultationModel = require('../models/ConsultationModel');
+const ConsultationWindowModel = require('../models/ConsultationWindowModel');
 const SlotReservation = require('../models/SlotReservationModel');
 const AuditLogModel = require('../models/AuditLogModel');
 const StudentSettingsModel = require('../models/StudentSettingsModel');
@@ -56,10 +57,69 @@ function slotReason(sub, { isReservedByOther, roomAvailable, canDoOnline }) {
     return null;
 }
 
-function findNextAvailable(consultationSlots) {
+/**
+ * A fixed slot is anyone's to book. A slot carved from a window was checked
+ * against that window for one student, so it is only theirs, and only while
+ * their hold is live.
+ */
+function carvedSlotIsMine(slotDetails, user) {
+    if (!slotDetails || !slotDetails.windowId) return true;
+    return Boolean(user && slotDetails.holdStudentId
+        && String(slotDetails.holdStudentId) === String(user.internal_id));
+}
+
+/**
+ * Why a consultation window cannot be booked, or null when it can. The
+ * window counterpart of slotReason(), in the same order of specificity.
+ */
+function windowReason(w) {
+    if (w.dateBlocked) return 'Instructor away';
+    if (w.alreadyBooked) return 'You have a booking here';
+    if (w.remaining <= 0) return 'Fully booked';
+    if (w.tooSoon) return 'Same-day booking closed';
+    if (!w.gaps.length) return 'No free time left';
+    return null;
+}
+
+/**
+ * Windows as the booking page shows them, inside the same two-week span as
+ * the fixed slots. Never who booked: only when, and how many places remain.
+ */
+async function studentWindows(instructorPublicId, studentPublicId, startKey, endKey) {
+    const list = await ConsultationWindowModel.getWindowsForStudentView(instructorPublicId, studentPublicId);
+    return list
+        .filter(w => w.date >= startKey && w.date <= endKey)
+        .map(w => ({
+            id: w.id,
+            date: w.date,
+            day: w.day,
+            timeStart: w.timeStart,
+            timeEnd: w.timeEnd,
+            rawStart: w.rawStart,
+            rawEnd: w.rawEnd,
+            capacity: w.capacity,
+            remaining: w.remaining,
+            taken: w.occupied.map(o => ({ timeStart: o.timeStart, timeEnd: o.timeEnd })),
+            busy: w.calendarBusy,
+            gaps: w.gaps.map(g => ({ timeStart: g.timeStart, timeEnd: g.timeEnd, rawStart: g.rawStart, rawEnd: g.rawEnd })),
+            unavailableReason: windowReason(w),
+        }));
+}
+
+function findNextAvailable(consultationSlots, windows = []) {
     const todayKey = todayDateKey();
 
     const openSlots = [];
+    // A window's next opening is the start of its first free stretch
+    windows.forEach(w => {
+        if (w.unavailableReason || !w.gaps.length) return;
+        openSlots.push({
+            date: w.date,
+            day: w.day,
+            timeStart: w.gaps[0].timeStart,
+            timeStartMins: parseTimeToMins(w.gaps[0].timeStart),
+        });
+    });
     consultationSlots.forEach(group => {
         group.subSlots.forEach(sub => {
             // One rule, already decided by slotReason(): if the calendar marks
@@ -98,6 +158,12 @@ function parseTimeToMins(str) {
     if (period === 'PM' && h !== 12) h += 12;
     if (period === 'AM' && h === 12) h = 0;
     return h * 60 + m;
+}
+
+/** Minutes from one "HH:MM:SS" database time to another. */
+function minutesBetween(rawStart, rawEnd) {
+    const mins = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
+    return mins(rawEnd) - mins(rawStart);
 }
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -240,7 +306,8 @@ const StudentController = {
                         }),
                     }));
 
-                const nextAvailable = findNextAvailable(consultationSlots) || 'No upcoming slots';
+                const windows = await studentWindows(f.instructor_id, null, startKey, endKey);
+                const nextAvailable = findNextAvailable(consultationSlots, windows) || 'No upcoming slots';
 
                 // Same "building, room" wording the lounge page used for it.
                 const officeRoom = f.office_room_number
@@ -339,7 +406,11 @@ const StudentController = {
                     }),
                 }));
 
-            faculty.nextAvailable = findNextAvailable(consultationSlots);
+            // Flexible windows sit beside the fixed slots, whatever the admin
+            // switch says now: it only decides what instructors create.
+            const consultationWindows = await studentWindows(facultyPublicId, studentId, startKey, endKey);
+
+            faculty.nextAvailable = findNextAvailable(consultationSlots, consultationWindows);
 
             const appointmentCount = await AppointmentModel.getStudentCount(user.internal_id);
 
@@ -349,6 +420,7 @@ const StudentController = {
                 appointmentCount,
                 faculty,
                 consultationSlots,
+                consultationWindows,
                 unavailableDates: unavailability.map(u => u.date),
                 windowStart: windowStart.toISOString(),
                 windowEnd: windowEnd.toISOString(),
@@ -398,15 +470,31 @@ const StudentController = {
                 return res.redirect(`/student/faculty/${slotDetails.faculty.id}?bookingError=dateUnavailable`);
             }
 
+            // A slot carved from a window belongs to the student it was carved
+            // for, and only while their hold lasts. Re-holding it here for
+            // anyone else would let a direct link skip the window's checks
+            // (capacity, overlap, the instructor's time limit).
+            if (!carvedSlotIsMine(slotDetails, user)) {
+                return res.redirect(`/student/faculty/${slotDetails.faculty.id}?bookingError=holdExpired`);
+            }
+
             const result = await SlotReservation.reserveSlot(slotId, studentPublicId);
             if (!result.success) {
                 return res.redirect(`/student/faculty/${slotDetails.faculty.id}?reserveFailed=1`);
             }
 
-            const [appointmentCount, previousBooking] = await Promise.all([
+            // Rebook: a cancelled or declined booking with this instructor
+            // fills in the whole form (subject, topic, notes), not just the
+            // student number and section the last booking gives.
+            const rebookId = parseInt(req.query.rebook, 10);
+            const [appointmentCount, lastBooking, rebook] = await Promise.all([
                 AppointmentModel.getStudentCount(user.internal_id),
                 AppointmentModel.getLastBookingDetails(user.internal_id),
+                Number.isInteger(rebookId)
+                    ? AppointmentModel.getRebookDetails(rebookId, user.internal_id, slotDetails.instructorId)
+                    : null,
             ]);
+            const previousBooking = rebook || lastBooking;
 
             res.render('pages/student/book', {
                 // Disable modes the instructor cannot actually honour
@@ -421,7 +509,11 @@ const StudentController = {
                     dateFormatted: slotDetails.date,
                     date: slotDetails.date,
                     timeStart: slotDetails.timeStart,
-                    timeEnd: slotDetails.timeEnd
+                    timeEnd: slotDetails.timeEnd,
+                    // Flexible window: show its hours and the length the
+                    // student asked for, not the carved time
+                    window: slotDetails.window,
+                    durationMin: slotDetails.window ? minutesBetween(slotDetails.rawStartTime, slotDetails.rawEndTime) : null,
                 },
                 expiresAt: result.expiresAt.toISOString(),
                 appointmentCount,
@@ -459,6 +551,8 @@ const StudentController = {
             mode: row.mode,
             meetingLink: row.meeting_link || null,
             declineReason: row.decline_reason,
+            // 'student' | 'instructor' | null (older rows, and non-cancellations)
+            cancelledBy: row.cancelled_by || null,
             departmentName: row.department_name,
             date: row.consultation_date,
             rawDate: row.consultation_date,
@@ -657,12 +751,20 @@ const StudentController = {
                 ConsultationModel.getBookedSlotIds(facultyPublicId, localDateKey(windowStart), localDateKey(windowEnd)),
             ]);
 
+            // Windows only when the page has some: their free time changes as
+            // other students book, and is worth the extra query only then.
+            const windows = req.query.windows === '1'
+                ? await studentWindows(facultyPublicId, req.session.userId,
+                    localDateKey(windowStart), localDateKey(windowEnd))
+                : undefined;
+
             res.set('Cache-Control', 'no-store');
             res.json({
                 success: true,
                 // Never the student's own hold, and never who holds it
                 held: holds.filter(h => h.student_id !== me.internal_id).map(h => h.slot_id),
                 booked,
+                windows,
             });
         } catch (err) {
             console.error('[StudentController.getSlotStatus]', err);
@@ -676,6 +778,18 @@ const StudentController = {
 
             // Do not let a student hold a slot they can no longer book
             const slot = await ConsultationModel.getSlotWithFaculty(slotId);
+
+            // Window time is held through /windows/:id/reserve, which checks it
+            if (slot && slot.windowId) {
+                const me = await UserModel.getUserByPublicId(req.session.userId);
+                if (!carvedSlotIsMine(slot, me)) {
+                    return res.status(409).json({
+                        success: false,
+                        reason: 'HOLD_EXPIRED',
+                        error: 'Your hold on that time has run out. Please enter the time again.',
+                    });
+                }
+            }
             if (slot && statusBlocksSlot(slot.faculty.availability_status, slot.date)) {
                 return res.status(409).json({
                     success: false,
@@ -709,6 +823,41 @@ const StudentController = {
             res.json({ success: true, expiresAt: result.expiresAt });
         } catch (err) {
             res.status(500).json({ success: false, error: 'Failed to reserve slot.' });
+        }
+    },
+
+    /**
+     * A student enters the time they need inside a consultation window.
+     *
+     * ConsultationWindowModel.reserve() does every check under a lock on the
+     * window and, if the time is free, carves a slot of exactly that size and
+     * holds it. The page then goes to the ordinary booking form for that slot,
+     * so the rest of the booking is the same as for a fixed slot.
+     */
+    async reserveWindowTime(req, res) {
+        try {
+            const windowId = parseInt(req.params.windowId, 10);
+            if (!Number.isInteger(windowId)) {
+                return res.status(400).json({ success: false, error: 'Unknown consultation window.' });
+            }
+            const { duration } = req.body || {};
+            const result = await ConsultationWindowModel.reserve(windowId, req.session.userId, duration);
+            if (!result.success) {
+                return res.status(result.reason === 'NOT_FOUND' ? 404 : 409).json({
+                    success: false, reason: result.reason, error: result.message, taken: result.taken || null,
+                });
+            }
+            res.json({
+                success: true,
+                slotId: result.slotId,
+                expiresAt: result.expiresAt,
+                timeStart: result.timeStart,
+                timeEnd: result.timeEnd,
+                bookUrl: `/student/faculty/schedule/${result.slotId}/book`,
+            });
+        } catch (err) {
+            console.error('[StudentController.reserveWindowTime]', err);
+            res.status(500).json({ success: false, error: 'Could not hold that time. Please try again.' });
         }
     },
 
@@ -749,6 +898,14 @@ const StudentController = {
             const slotDetails = await ConsultationModel.getSlotWithFaculty(slotId);
             if (!slotDetails) {
                 return res.redirect('/student/dashboard?bookingError=slotNotFound');
+            }
+
+            // Only the student a window slot was carved for may book it
+            if (slotDetails.windowId) {
+                const me = await UserModel.getUserByPublicId(studentPublicId);
+                if (!carvedSlotIsMine(slotDetails, me)) {
+                    return res.redirect(`/student/faculty/${slotDetails.faculty.id}?bookingError=holdExpired`);
+                }
             }
 
             // The slot list already filters these out, but a stale page or a direct

@@ -6,6 +6,10 @@ const NotificationModel = require('./NotificationModel');
 const { SLOT_HOLDING_SQL, LIVE_APPOINTMENT_SQL } = require('../services/scheduling');
 const { notBlockedByCalendarSql, blockedByCalendarSql } = require('../services/availability');
 const WorkloadModel = require('./WorkloadModel');
+// The overlap rule shared with consultation windows (flexible scheduling).
+// Rows carved out of a window (window_id set) are bookings, not offerable
+// slots, so every slot listing below skips them — the window shows that time.
+const { findScheduleOverlap } = require('./ConsultationWindowModel');
 
 function timeToSlotIndex(timeStr) {
     const parts = String(timeStr || '').split(':');
@@ -93,6 +97,12 @@ const ConsultationModel = {
             `SELECT
             ch.id, ch.day_of_the_week AS day, ch.consultation_date AS date,
             ch.start_time AS raw_start_time, ch.end_time AS raw_end_time,
+            ch.window_id,
+            cw.start_time AS window_start_time, cw.end_time AS window_end_time,
+            -- Who holds the slot right now. A slot carved from a window may
+            -- only be booked by the student it was carved for.
+            (SELECT sr.student_id FROM slot_reservations sr
+              WHERE sr.slot_id = ch.id AND sr.expires_at > NOW()) AS hold_student_id,
             a.id AS appointment_id,
             u.id AS instructor_id, u.public_id AS faculty_id,
             u.first_name, u.last_name, u.middle_name,
@@ -123,6 +133,7 @@ const ConsultationModel = {
          LEFT JOIN google_accounts ga ON ga.user_id = u.id AND ga.last_error IS NULL
          LEFT JOIN appointments a ON ch.id = a.consultation_hour_id AND a.status IN (${SLOT_HOLDING_SQL})
          LEFT JOIN instructor_unavailability iu ON iu.instructor_id = u.id AND iu.unavail_date = ch.consultation_date
+         LEFT JOIN consultation_windows cw ON cw.id = ch.window_id
          WHERE ch.id = ?`,
             [slotId]
         );
@@ -136,6 +147,14 @@ const ConsultationModel = {
             timeEnd: to12Hour(row.raw_end_time),
             rawStartTime: row.raw_start_time,
             rawEndTime: row.raw_end_time,
+            windowId: row.window_id || null,
+            // For a time carved from a window: the window's own hours, which
+            // the booking form shows in place of the carved time
+            window: row.window_id ? {
+                timeStart: to12Hour(row.window_start_time),
+                timeEnd: to12Hour(row.window_end_time),
+            } : null,
+            holdStudentId: row.hold_student_id || null,
             isBooked: !!row.appointment_id,
             isUnavailable: !!row.unavail_id,
             instructorId: row.instructor_id,
@@ -194,6 +213,7 @@ const ConsultationModel = {
                 JOIN users u ON cs.instructor_id = u.id
                 WHERE u.public_id = ?
                 AND cs.status != 'closed'
+                AND cs.window_id IS NULL
                 AND NOT EXISTS (
                     SELECT 1 FROM instructor_unavailability iu
                     WHERE iu.instructor_id = u.id
@@ -235,6 +255,7 @@ const ConsultationModel = {
          JOIN users u ON cs.instructor_id = u.id
          WHERE u.public_id = ?
            AND cs.status != 'closed'
+           AND cs.window_id IS NULL
            -- A non-available status is a 'right now' signal, so it only hides
            -- TODAY's slots. Multi-day absence is handled by instructor_unavailability.
            AND (u.availability_status IS NULL
@@ -320,6 +341,7 @@ const ConsultationModel = {
          JOIN users u ON cs.instructor_id = u.id
          WHERE u.public_id = ?
            AND cs.status <> 'closed'
+           AND cs.window_id IS NULL
          ORDER BY cs.consultation_date, cs.start_time`,
             [publicId]
         );
@@ -450,21 +472,15 @@ const ConsultationModel = {
 
                 // Two ranges overlap when each starts before the other ends.
                 // Touching ends (4:00–5:00 then 5:00–5:30) is not an overlap.
-                const [clash] = await conn.execute(
-                    `SELECT start_time, end_time FROM consultation_hours
-                      WHERE instructor_id = ?
-                        AND consultation_date = ?
-                        AND LOWER(status) <> 'closed'
-                        AND start_time < ?
-                        AND end_time > ?
-                      ORDER BY start_time
-                      LIMIT 1`,
-                    [user.id, occurrenceDate, end24, start24]
+                // Consultation windows count too, so a fixed slot can never be
+                // laid over time students are booking flexibly.
+                const clash = await findScheduleOverlap(
+                    conn, user.id, occurrenceDate, toMins(timeStart), toMins(timeEnd)
                 );
-                if (clash.length) {
+                if (clash) {
                     if (week === 0) {
                         return refuse({
-                            conflict: { date: occurrenceDate, start: clash[0].start_time, end: clash[0].end_time },
+                            conflict: { date: occurrenceDate, start: clash.start, end: clash.end, kind: clash.kind },
                         });
                     }
                     skipped.push(occurrenceDate);
@@ -671,6 +687,7 @@ const ConsultationModel = {
                    FROM consultation_hours ch
                   WHERE ch.instructor_id = ? AND ch.consultation_date = ?
                     AND ch.start_time = ? AND ch.end_time = ?
+                    AND ch.window_id IS NULL
                   ORDER BY (LOWER(ch.status) <> 'closed') DESC, ch.id
                   LIMIT 1
                   FOR UPDATE`,
@@ -690,18 +707,15 @@ const ConsultationModel = {
                 return { slotId: exact.id, created: false };
             }
 
-            // Same overlap rule as saveSlotBlock: each starts before the other ends
-            const [[overlap]] = await conn.execute(
-                `SELECT start_time, end_time FROM consultation_hours
-                  WHERE instructor_id = ? AND consultation_date = ?
-                    AND LOWER(status) <> 'closed'
-                    AND start_time < ? AND end_time > ?
-                  ORDER BY start_time LIMIT 1`,
-                [user.id, date, endTime, startTime]
+            // Same overlap rule as saveSlotBlock, windows included
+            const overlap = await findScheduleOverlap(
+                conn, user.id, date,
+                Math.round(timeToSlotIndex(startTime) * 30), Math.round(timeToSlotIndex(endTime) * 30)
             );
             if (overlap) {
                 await conn.rollback();
-                return { error: 'OVERLAP', detail: `${to12Hour(overlap.start_time)} – ${to12Hour(overlap.end_time)}` };
+                const what = overlap.kind === 'window' ? ' consultation window' : '';
+                return { error: 'OVERLAP', detail: `${to12Hour(overlap.start)} – ${to12Hour(overlap.end)}${what}` };
             }
 
             const [ins] = await conn.execute(
@@ -757,12 +771,12 @@ const ConsultationModel = {
      */
     async cancelAppointmentsInRange(publicId, startDate, endDate, reason) {
         const [[user]] = await pool.execute(
-            'SELECT id, first_name, last_name FROM users WHERE public_id = ?', [publicId]
+            'SELECT id, public_id, first_name, last_name FROM users WHERE public_id = ?', [publicId]
         );
         if (!user) throw new Error('Instructor not found');
 
         const [affected] = await pool.execute(
-            `SELECT a.id, a.student_id, ch.consultation_date, ch.start_time
+            `SELECT a.id, a.student_id, a.consultation_hour_id, ch.consultation_date, ch.start_time
          FROM appointments a
          JOIN consultation_hours ch ON a.consultation_hour_id = ch.id
          WHERE ch.instructor_id = ?
@@ -772,10 +786,14 @@ const ConsultationModel = {
         );
 
         if (affected.length) {
+            // Cancelled by the instructor — not 'declined', which reports count
+            // as a request the instructor refused. See cancelled_by in
+            // migrations/2026-11-30-flexible-scheduling.sql.
             await pool.execute(
                 `UPDATE appointments a
              JOIN consultation_hours ch ON a.consultation_hour_id = ch.id
-             SET a.status = 'declined',
+             SET a.status = 'cancelled',
+                 a.cancelled_by = 'instructor',
                  a.decline_reason = ?
              WHERE ch.instructor_id = ?
                AND ch.consultation_date BETWEEN ? AND ?
@@ -783,24 +801,34 @@ const ConsultationModel = {
                 [reason, user.id, startDate, endDate]
             );
 
+            // Soft-closed slots stay closed: they are kept only for history
             await pool.execute(
                 `UPDATE consultation_hours
              SET status = 'Available'
              WHERE instructor_id = ?
-               AND consultation_date BETWEEN ? AND ?`,
+               AND consultation_date BETWEEN ? AND ?
+               AND status <> 'closed'`,
                 [user.id, startDate, endDate]
             );
 
-            // The UI promises students are told — actually tell them
+            // The UI promises students are told — on every channel, with the
+            // next open times, as a single cancellation does
+            const { releaseMeetingLink } = require('../services/meeting');
+            const { notifyInstructorCancelled } = require('../services/cancellation-notice');
             const instructorName = `${user.first_name} ${user.last_name}`;
             for (const apt of affected) {
-                const dateLabel = formatFullDate(apt.consultation_date);
-                await NotificationModel.create(
-                    apt.student_id,
-                    'unavailability',
-                    `${instructorName} is unavailable on ${dateLabel}. Your consultation was cancelled${reason ? ` (${reason})` : ''}. Please book a new slot.`,
-                    apt.id
-                );
+                await releaseMeetingLink(apt.id);
+                await notifyInstructorCancelled({
+                    studentId: apt.student_id,
+                    appointmentId: apt.id,
+                    instructorName,
+                    instructorPublicId: user.public_id,
+                    date: apt.consultation_date,
+                    startTime: apt.start_time,
+                    reason,
+                    cause: 'unavailable',
+                    excludeSlotIds: [apt.consultation_hour_id],
+                });
             }
         }
 

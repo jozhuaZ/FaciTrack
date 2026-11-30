@@ -350,6 +350,10 @@ function openPopover(aptId, anchor) {
     }
     const formRow = $('popFormActions');
     if (formRow) formRow.style.display = apt.status === 'completed' ? 'flex' : 'none';
+    // An approved consultation that hasn't happened yet can be called off
+    const cancelRow = $('popCancelActions');
+    if (cancelRow) cancelRow.style.display = apt.status === 'confirmed' && !hasEnded(apt) ? 'flex' : 'none';
+    setPanelMode('decline');
     $('popDeclinePanel').classList.remove('open');
     $('popDeclineReason').value = '';
     $('popResolved').classList.remove('open','approved','declined');
@@ -519,7 +523,17 @@ function initPopover() {
     });
 
     $('popDeclineBtn').addEventListener('click', () => {
+        setPanelMode('decline');
         $('popActions').style.display = 'none';
+        $('popDeclinePanel').classList.add('open');
+        $('popDeclineReason').focus();
+        repositionPopover();
+    });
+
+    const popCancelBtn = $('popCancelBtn');
+    if (popCancelBtn) popCancelBtn.addEventListener('click', () => {
+        setPanelMode('cancel');
+        $('popCancelActions').style.display = 'none';
         $('popDeclinePanel').classList.add('open');
         $('popDeclineReason').focus();
         repositionPopover();
@@ -527,7 +541,9 @@ function initPopover() {
 
     $('popDeclineCancel').addEventListener('click', () => {
         $('popDeclinePanel').classList.remove('open');
-        $('popActions').style.display = 'flex';
+        // Back to whichever button opened the panel
+        if (popPanelMode === 'cancel') $('popCancelActions').style.display = 'flex';
+        else $('popActions').style.display = 'flex';
         $('popDeclineReason').value = '';
         repositionPopover();
     });
@@ -551,7 +567,7 @@ function initPopover() {
             container.style.display = 'none';
             container.innerHTML = '';
             popReschedPicker = null;
-            confirmBtn.textContent = 'Decline & Notify';
+            confirmBtn.textContent = popPanelMode === 'cancel' ? 'Cancel & Notify' : 'Decline & Notify';
             confirmBtn.disabled = false;
         }
         repositionPopover();
@@ -576,6 +592,8 @@ function initPopover() {
             doReschedule(activePopAptId, sel.id, reason, sel.mode,
                 () => showPopResolved('rescheduled', 'Student notified'),
                 () => { btn.disabled = false; });
+        } else if (popPanelMode === 'cancel') {
+            doCancel(activePopAptId, reason, () => showPopResolved('declined', 'Cancelled · student notified'), () => { btn.disabled = false; });
         } else {
             doDecline(activePopAptId, reason, () => showPopResolved('declined', 'Student notified'), () => { btn.disabled = false; });
         }
@@ -596,8 +614,25 @@ function initPopover() {
     });
 }
 
+/**
+ * The reason panel serves Decline (a pending request) and Cancel (an approved
+ * consultation). Only the words differ; Reschedule works for both.
+ */
+let popPanelMode = 'decline';
+function setPanelMode(mode) {
+    popPanelMode = mode;
+    const cancel = mode === 'cancel';
+    $('popDeclineLbl').textContent = cancel ? 'Reason for cancelling' : 'Reason for declining';
+    $('popReschedLbl').textContent = cancel ? 'Reschedule instead of cancelling' : 'Reschedule instead of declining';
+    $('popDeclineReason').placeholder = cancel ? 'e.g. Called to a meeting, feeling unwell…' : 'e.g. Schedule conflict, fully booked…';
+    $('popCancelHint').style.display = cancel ? 'block' : 'none';
+    if (!$('popReschedCheck').checked) $('popDeclineConfirm').textContent = cancel ? 'Cancel & Notify' : 'Decline & Notify';
+}
+
 function showPopResolved(type, msg) {
     $('popActions').style.display = 'none';
+    const cancelRow = $('popCancelActions');
+    if (cancelRow) cancelRow.style.display = 'none';
     $('popDeclinePanel').classList.remove('open');
     const res = $('popResolved');
     res.className = 'pop-resolved open ' + type;
@@ -1111,10 +1146,13 @@ function buildCard(apt) {
 
     // Declined reason display
     let declinedReason = null;
-    if (isDeclined && apt.declineReason) {
+    const cancelledByMe = apt.status === 'cancelled' && apt.cancelledBy === 'instructor';
+    if ((isDeclined || cancelledByMe) && apt.declineReason) {
         declinedReason = document.createElement('div');
         declinedReason.className = 'apt-lv-declined-reason';
-        declinedReason.innerHTML = `<strong>Reason:</strong> ${apt.declineReason}`;
+        // textContent: the reason is free text and must never be read as markup
+        declinedReason.innerHTML = `<strong>${cancelledByMe ? 'You cancelled:' : 'Reason:'}</strong> `;
+        declinedReason.appendChild(document.createTextNode(apt.declineReason));
     }
 
     card.appendChild(avatarCol);
@@ -1886,6 +1924,36 @@ function doDecline(aptId, reason, onSuccess, onError) {
         const apt = appointments.find(a => a.id === aptId);
         if (apt) {
             apt.status = 'declined';
+            apt.declineReason = reason;
+        }
+        refreshStats();
+        renderCalendar();
+        if (currentView === 'list') renderListView();
+        if (onSuccess) onSuccess();
+    })
+    .catch(() => {
+        showToast('error', 'Error', 'Network error. Please try again.');
+        if (onError) onError();
+    });
+}
+
+function doCancel(aptId, reason, onSuccess, onError) {
+    fetch(`/instructor/appointments/${encodeURIComponent(aptId)}/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason })
+    })
+    .then(r => r.json())
+    .then(d => {
+        if (!d.success) {
+            showToast('error', 'Not cancelled', d.error || 'Failed to cancel the appointment.');
+            if (onError) onError();
+            return;
+        }
+        const apt = appointments.find(a => a.id === aptId);
+        if (apt) {
+            apt.status = 'cancelled';
+            apt.cancelledBy = 'instructor';
             apt.declineReason = reason;
         }
         refreshStats();

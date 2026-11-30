@@ -80,6 +80,21 @@ const AppointmentModel = {
      *
      * @param {number} studentId  users.id
      */
+    /**
+     * What a Rebook carries over: the details of one of the student's own
+     * earlier bookings with this instructor. Null unless it is theirs, so a
+     * hand-edited ?rebook= can't read someone else's.
+     */
+    async getRebookDetails(appointmentId, studentId, instructorId) {
+        const [[row]] = await pool.execute(
+            `SELECT student_number, section_group_name, course_subject, topic, notes, mode
+               FROM appointments
+              WHERE id = ? AND student_id = ? AND instructor_id = ?`,
+            [appointmentId, studentId, instructorId]
+        );
+        return row || null;
+    },
+
     async getLastBookingDetails(studentId) {
         const [rows] = await pool.execute(
             `SELECT student_number, section_group_name
@@ -155,6 +170,7 @@ const AppointmentModel = {
         const query = `SELECT
                 ap.id, ap.status, ap.mode, ap.topic, ap.section_group_name, ap.course_subject,
                 ap.email, ap.notes, ap.created_at, ap.rescheduled_to_id, ap.rescheduled_from_id, ap.decline_reason,
+                ap.cancelled_by,
                 COALESCE(ap.meeting_link, u.default_meeting_link) AS meeting_link,
                 ch.consultation_date, ch.day_of_the_week, ch.start_time, ch.end_time,
                 u.public_id AS instructor_public_id,
@@ -338,7 +354,7 @@ const AppointmentModel = {
 
         const query = `SELECT
                 ap.id, ap.status, ap.mode, ap.topic, ap.section_group_name, ap.course_subject,
-                ap.email, ap.notes, ap.created_at, ap.decline_reason,
+                ap.email, ap.notes, ap.created_at, ap.decline_reason, ap.cancelled_by,
                 COALESCE(ap.meeting_link, host.default_meeting_link) AS meeting_link,
                 ch.consultation_date, ch.day_of_the_week, ch.start_time, ch.end_time,
                 s.first_name AS student_first_name, s.last_name AS student_last_name,
@@ -418,7 +434,7 @@ const AppointmentModel = {
             if (!appointment) { await conn.rollback(); return { success: false, reason: 'NOT_FOUND_OR_RESOLVED' }; }
 
             await conn.execute(
-                `UPDATE appointments SET status = 'cancelled' WHERE id = ?`,
+                `UPDATE appointments SET status = 'cancelled', cancelled_by = 'student' WHERE id = ?`,
                 [appointmentId]
             );
 
@@ -459,6 +475,72 @@ const AppointmentModel = {
             } catch (notifErr) {
                 console.error('[Notification] Failed to create (cancelAppointment):', notifErr);
             }
+
+            return { success: true };
+        } catch (err) {
+            await conn.rollback();
+            throw err;
+        } finally {
+            conn.release();
+        }
+    },
+
+    /**
+     * The instructor calls off one appointment — pending or already approved.
+     *
+     * Until now an instructor could only decline a request or block a whole
+     * day; an approved consultation they could no longer make had no way out
+     * short of rescheduling it to a time the student never chose. Recorded as
+     * 'cancelled' with cancelled_by = 'instructor', so reports can tell it
+     * from a student cancelling and from a refused request. The slot is freed
+     * and the student is told on every channel, with the next openings.
+     */
+    async cancelByInstructor(appointmentId, instructorPublicId, reason) {
+        const conn = await pool.getConnection();
+        try {
+            await conn.beginTransaction();
+
+            const [[instructor]] = await conn.execute(
+                'SELECT id, public_id, first_name, last_name FROM users WHERE public_id = ?', [instructorPublicId]
+            );
+            if (!instructor) { await conn.rollback(); return { success: false, reason: 'INSTRUCTOR_NOT_FOUND' }; }
+
+            const [[appointment]] = await conn.execute(
+                `SELECT a.consultation_hour_id, a.student_id, ch.consultation_date, ch.start_time, ch.end_time,
+                        TIMESTAMP(ch.consultation_date, ch.end_time) <= NOW() AS has_ended
+                   FROM appointments a
+                   JOIN consultation_hours ch ON a.consultation_hour_id = ch.id
+                  WHERE a.id = ? AND a.instructor_id = ? AND a.status IN ('pending','confirmed')
+                  FOR UPDATE`,
+                [appointmentId, instructor.id]
+            );
+            if (!appointment) { await conn.rollback(); return { success: false, reason: 'NOT_FOUND_OR_RESOLVED' }; }
+            // Once it is over it happened (or didn't): complete it instead
+            if (Number(appointment.has_ended)) { await conn.rollback(); return { success: false, reason: 'ALREADY_ENDED' }; }
+
+            await conn.execute(
+                `UPDATE appointments
+                    SET status = 'cancelled', cancelled_by = 'instructor', decline_reason = ?
+                  WHERE id = ?`,
+                [reason, appointmentId]
+            );
+            await freeSlotIfNotClosed(conn, appointment.consultation_hour_id);
+            await conn.commit();
+
+            await releaseMeetingLink(appointmentId);
+
+            await require('../services/cancellation-notice').notifyInstructorCancelled({
+                studentId: appointment.student_id,
+                appointmentId,
+                instructorName: `${instructor.first_name} ${instructor.last_name}`,
+                instructorPublicId: instructor.public_id,
+                date: appointment.consultation_date,
+                startTime: appointment.start_time,
+                endTime: appointment.end_time,
+                reason,
+                cause: 'cancelled',
+                excludeSlotIds: [appointment.consultation_hour_id],
+            });
 
             return { success: true };
         } catch (err) {

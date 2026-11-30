@@ -91,6 +91,7 @@ schedule('/minute', {
     upcomingReminders: reminders.sendUpcomingReminders,
     expireUnanswered: reminders.expireUnansweredRequests,
     expireMakeups: reminders.expireUndecidedMakeups,
+    pruneWindowHolds: reminders.pruneLapsedWindowHolds,
     // On Vercel the 15-second sweep timer never runs (no long-lived process),
     // so this is what flags people held by a silent scanner as "no signal".
     presenceSweep: () => require('../jobs/presence-sweep').sweepOnce(),

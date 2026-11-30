@@ -57,6 +57,7 @@
             }
             return saveCard({
                 pending_nudge_every_hours: Number(value('pendingNudgeEveryHours')),
+                flexible_scheduling_enabled: checked('flexibleSchedulingEnabled'),
                 makeup_max_weeks_ahead: Number(value('makeupMaxWeeksAhead')),
                 makeup_day_start: value('makeupDayStart'),
                 makeup_day_end: value('makeupDayEnd'),

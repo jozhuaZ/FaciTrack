@@ -250,6 +250,13 @@
             Complete
         </button>
     </div>
+    <!-- Cancel (confirmed, not yet ended): the student is told and can rebook -->
+    <div class="pop-actions" id="popCancelActions" style="display:none">
+        <button class="pop-btn pop-btn-decline" id="popCancelBtn" type="button">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+            Cancel Appointment
+        </button>
+    </div>
     <!-- Consultation log form (completed only) -->
     <div class="pop-actions" id="popFormActions" style="display:none">
         <button class="pop-btn pop-btn-form" id="popForm" type="button">
@@ -259,11 +266,15 @@
     </div>
     <!-- Inline decline reason panel -->
     <div class="pop-decline-panel" id="popDeclinePanel">
-        <span class="pop-decline-lbl">Reason for declining</span>
+        <%# Shared by Decline (pending) and Cancel (confirmed); the script swaps the wording %>
+        <span class="pop-decline-lbl" id="popDeclineLbl">Reason for declining</span>
         <textarea class="pop-decline-ta" id="popDeclineReason" placeholder="e.g. Schedule conflict, fully booked…" rows="3"></textarea>
+        <p class="pop-decline-hint" id="popCancelHint" style="display:none;margin:0 0 .5rem;font-size:.72rem;color:#6b7280;">
+            The student is notified with your next open times and can rebook in one tap.
+        </p>
         <label class="resched-check">
             <input type="checkbox" id="popReschedCheck">
-            Reschedule instead of declining
+            <span id="popReschedLbl">Reschedule instead of declining</span>
         </label>
         <div id="popReschedContainer" style="display:none;"></div>
         <div class="pop-decline-footer">

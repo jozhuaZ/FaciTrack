@@ -136,8 +136,29 @@
                 <p class="apt-list-value" style="font-weight:400;"><%= apt.declineReason %></p>
             </div>
         </div>
+        <% } else if (apt.status === 'cancelled' && apt.cancelledBy === 'instructor') { %>
+            <div class="apt-list-row">
+            <div class="apt-list-icon">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+            </div>
+            <div>
+                <p class="apt-list-label">Cancelled by the instructor</p>
+                <p class="apt-list-value" style="font-weight:400;"><%= apt.declineReason || 'No reason was given.' %></p>
+            </div>
+        </div>
         <% } %>
     </div>
+    <%# Rebook: back to the same instructor's times with this booking's subject,
+        topic and notes filled in. Offered wherever the consultation did not
+        happen and nothing replaced it. %>
+    <% if (['cancelled', 'declined', 'expired'].includes(apt.status) && apt.instructorId) { %>
+    <div class="apt-list-actions">
+        <a class="btn-form-apt" href="/student/faculty/<%= encodeURIComponent(apt.instructorId) %>?rebook=<%= apt.id %>">
+            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+            Rebook
+        </a>
+    </div>
+    <% } %>
     <%# Completed only: the CCS consultation log form, in the same preview the
         instructor gets, with its Download PDF button %>
     <% if (apt.status === 'completed') { %>

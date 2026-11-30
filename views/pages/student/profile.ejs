@@ -128,9 +128,11 @@
                         <!-- Floating tooltip rendered by JS -->
                         <div id="calTooltip"></div>
 
-                        <% const hasAnySlots = consultationSlots.some(g => g.subSlots.length > 0); %>
+                        <% const _windows = consultationWindows || []; %>
+                        <% const hasAnySlots = consultationSlots.some(g => g.subSlots.length > 0) || _windows.length > 0; %>
                         <% /* One source of truth: the server already worked out why each slot is closed */ %>
                         <% const hasOpen = consultationSlots.some(g => g.subSlots.some(s => !s.unavailableReason)); %>
+                        <% const hasOpenWindow = _windows.some(w => !w.unavailableReason); %>
 
                         <% if (!hasAnySlots) { %>
                         <div class="no-schedule-panel">
@@ -157,6 +159,12 @@
                                     <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
                                     Click a highlighted date, then select a time slot to continue
                                 </p>
+                                <% } else if (faculty.manualStatus !== 'in-leave' && hasOpenWindow) { %>
+                                <%# Only flexible windows are open: each window card carries its own Continue button %>
+                                <p class="book-helper-text" id="bookHelperText">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                                    Click a highlighted date, then enter how long you need
+                                </p>
                                 <% } else { %>
                                 <span class="btn-book disabled">
                                     <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
@@ -182,6 +190,12 @@
 const slots = <%- JSON.stringify(consultationSlots) %>; 
 const unavailableDates = new Set(<%- JSON.stringify(unavailableDates || []) %>);
 const facultyId = '<%= faculty.id %>';
+// Rebook: carried from the cancelled appointment through to the booking form,
+// which fills in its subject, topic and notes
+const REBOOK_QUERY = (function () {
+    const id = new URLSearchParams(window.location.search).get('rebook');
+    return /^\d+$/.test(id || '') ? '?rebook=' + id : '';
+}());
 const WINDOW_START = new Date('<%- windowStart %>');
 const WINDOW_END   = new Date('<%- windowEnd %>');
 const dayNames = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
@@ -198,15 +212,39 @@ const SLOT_REASON_HELP = {
     'No room or link': 'Every consultation room is full for this time and the instructor has no online meeting link.',
 };
 
+// Flexible-scheduling windows: the instructor set a range and a number of
+// sessions; the student enters how long they need and is placed at the
+// earliest free time in it.
+let consultWindows = <%- JSON.stringify(consultationWindows || []) %>;
+
+Object.assign(SLOT_REASON_HELP, {
+    'You have a booking here': 'You already have a booking in this consultation window.',
+    'Fully booked': 'Every session in this consultation window has been taken.',
+    'No free time left': 'What is left of this window is too short for a consultation.',
+});
+
 // A day is green only if something on it can actually be booked. Every group
 // is still kept in `slots`, so the day panel can list the closed ones too.
-const availableByDate = {};   // days with at least one bookable slot
+const availableByDate = {};   // days with at least one bookable slot or window
 const slotsByDate = {};       // every day that has a schedule at all
-slots.forEach(group => {
-    if (unavailableDates.has(group.date)) return;
-    slotsByDate[group.date] = group;
-    if (group.subSlots.some(s => !s.unavailableReason)) availableByDate[group.date] = group;
-});
+const windowsByDate = {};     // date → that day's windows
+
+function indexSchedule() {
+    [availableByDate, slotsByDate, windowsByDate].forEach(map => Object.keys(map).forEach(k => delete map[k]));
+    slots.forEach(group => {
+        if (unavailableDates.has(group.date)) return;
+        slotsByDate[group.date] = group;
+        if (group.subSlots.some(s => !s.unavailableReason)) availableByDate[group.date] = group;
+    });
+    consultWindows.forEach(w => {
+        if (unavailableDates.has(w.date)) return;
+        (windowsByDate[w.date] = windowsByDate[w.date] || []).push(w);
+        // A day with only windows still needs an entry for the calendar to draw
+        slotsByDate[w.date] = slotsByDate[w.date] || { date: w.date, day: w.day, subSlots: [] };
+        if (!w.unavailableReason) availableByDate[w.date] = slotsByDate[w.date];
+    });
+}
+indexSchedule();
 
 // Parse "2:00 PM" → minutes
 function parseTime(str) {
@@ -231,7 +269,7 @@ function compactTime(value, includePeriod) {
 }
 
 function getCalendarHourRanges(dayGroup) {
-    const ranges = dayGroup.subSlots.map(sub => ({
+    const ranges = dayGroup.subSlots.concat(windowsByDate[dayGroup.date] || []).map(sub => ({
         start: parseTime(sub.timeStart),
         end: parseTime(sub.timeEnd),
         startText: sub.timeStart,
@@ -527,9 +565,144 @@ function showSlotDetail(dayName, dayNum, dayGroups) {
             }
             container.appendChild(btn);
         });
+        (windowsByDate[group.date] || []).forEach(w => container.appendChild(renderWindowCard(w)));
     });
 
     panel.classList.add('show');
+}
+
+/* ── Flexible windows ── */
+
+function durationText(mins) {
+    if (mins < 60) return mins + ' minutes';
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return h + (h === 1 ? ' hour' : ' hours') + (m ? ' ' + m + ' min' : '');
+}
+
+/** The minutes typed into a duration box, or null when it isn't a whole number. */
+function durationMins(value) {
+    const v = String(value || '').trim();
+    return /^\d+$/.test(v) ? Number(v) : null;
+}
+
+/**
+ * Check a typed duration against a window the way the server will
+ * (ConsultationWindowModel.reserve) and work out where it would go: the
+ * earliest free stretch it fits in. The server still decides — someone may
+ * take the time in between.
+ *
+ * @returns {{problem: string}} or {{start, end}} in minutes
+ */
+function placeWindowDuration(w, mins) {
+    if (mins === null || mins < 1) return { problem: 'Enter how many minutes you need.' };
+    const wStart = parseTime(w.timeStart), wEnd = parseTime(w.timeEnd);
+    if (mins > wEnd - wStart) {
+        return { problem: `The consultation hours are ${w.timeStart} – ${w.timeEnd}, which is ${durationText(wEnd - wStart)}. Enter a shorter duration.` };
+    }
+    let longest = 0;
+    for (const g of w.gaps) {
+        const gs = parseTime(g.timeStart), ge = parseTime(g.timeEnd);
+        if (ge - gs >= mins) return { start: gs, end: gs + mins };
+        longest = Math.max(longest, ge - gs);
+    }
+    return { problem: longest
+        ? `Only ${durationText(longest)} is free in a row in this window. Enter a shorter duration.`
+        : 'No free time is left in this window.' };
+}
+
+function renderWindowCard(w) {
+    const card = document.createElement('div');
+    const reason = w.unavailableReason || null;
+    card.className = 'window-card' + (reason ? ' closed' : '');
+
+    const places = w.remaining === 1 ? '1 session left' : `${w.remaining} of ${w.capacity} sessions left`;
+    card.innerHTML = `
+        <div class="window-card-head">
+            <span class="window-card-range">${w.timeStart} – ${w.timeEnd}</span>
+            <span class="slot-avail-tag${reason ? ' full' : ''}">${reason || places}</span>
+        </div>
+        <p class="window-card-meta">Flexible time: enter how long you need. You'll get the earliest free time in this window that fits.</p>`;
+    if (reason) {
+        card.title = SLOT_REASON_HELP[reason] || reason;
+        return card;
+    }
+
+    const free = document.createElement('p');
+    free.className = 'window-card-free';
+    free.textContent = 'Free: ' + w.gaps.map(g => `${g.timeStart} – ${g.timeEnd}`).join(', ');
+    card.appendChild(free);
+    if (w.taken.length || w.busy.length) {
+        const taken = document.createElement('p');
+        taken.className = 'window-card-taken';
+        taken.textContent = 'Taken: ' + w.taken.concat(w.busy).map(t => `${t.timeStart} – ${t.timeEnd}`).join(', ');
+        card.appendChild(taken);
+    }
+
+    // The student types only how long they need; the time is placed for them
+    const windowLength = parseTime(w.timeEnd) - parseTime(w.timeStart);
+    const row = document.createElement('div');
+    row.className = 'window-time-row';
+    row.innerHTML = `
+        <label class="window-time-field">Duration (minutes)
+            <input type="number" inputmode="numeric" class="window-time-input" data-role="duration" min="1" max="${windowLength}" step="1" placeholder="e.g. 30" required>
+        </label>`;
+    card.appendChild(row);
+
+    const msg = document.createElement('p');
+    msg.className = 'window-time-msg';
+    msg.setAttribute('aria-live', 'polite');
+    card.appendChild(msg);
+
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'btn-book-slot window-continue';
+    go.textContent = 'Continue';
+    card.appendChild(go);
+
+    const durEl = row.querySelector('[data-role="duration"]');
+    function refresh() {
+        const raw = durEl.value.trim();
+        if (!raw) {
+            msg.textContent = `Up to ${durationText(windowLength)}.`;
+            msg.classList.remove('warn');
+            go.disabled = true;
+            return;
+        }
+        const placed = placeWindowDuration(w, durationMins(raw));
+        if (placed.problem) {
+            msg.textContent = placed.problem; msg.classList.add('warn');
+        } else {
+            msg.textContent = '';
+            msg.classList.remove('warn');
+        }
+        go.disabled = Boolean(placed.problem);
+    }
+    durEl.addEventListener('input', refresh);
+    refresh();
+
+    go.addEventListener('click', async () => {
+        const mins = durationMins(durEl.value);
+        const placed = placeWindowDuration(w, mins);
+        if (placed.problem) { msg.textContent = placed.problem; msg.classList.add('warn'); return; }
+        go.disabled = true;
+        go.textContent = 'Holding your time…';
+        try {
+            const res = await fetch(`/student/windows/${w.id}/reserve`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ duration: mins }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (data.success && data.bookUrl) { window.location.href = data.bookUrl + REBOOK_QUERY; return; }
+            showToast('error', 'Time not available', data.error || 'Could not hold that time. Please try again.');
+            if (window.refreshSlotStatus) window.refreshSlotStatus();
+        } catch (err) {
+            showToast('error', 'Connection problem', 'Could not reach FaciTrack. Please try again.');
+        }
+        go.textContent = 'Continue';
+        refresh();
+    });
+    return card;
 }
 
 function updateBookButton() {
@@ -540,7 +713,7 @@ function updateBookButton() {
     if (selectedSlotId && selectedSlotText && selectedDate) {
         btn.classList.remove('disabled');
         btn.style.display = 'inline-flex';
-        btn.href = `/student/faculty/schedule/${selectedSlotId}/book`;
+        btn.href = `/student/faculty/schedule/${selectedSlotId}/book${REBOOK_QUERY}`;
         if (helper) {
             helper.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Slot selected: <strong>${selectedSlotText}</strong>`;
         }
@@ -648,6 +821,7 @@ function hideTooltip() {
             instructorBusy: 'The instructor has something else scheduled at that time. Please choose another slot.',
             noMeetingLink: 'This instructor has not set up an online meeting link yet. Please choose face-to-face.',
             noModeAvailable: 'That slot cannot be booked: every consultation room is full for that time and the instructor has no online meeting link.',
+            holdExpired: 'Your hold on that time ran out before the booking was sent. Please enter your duration again.',
             sameDayClosed: 'Consultations can only be booked from tomorrow onwards. Please choose a later date.',
         };
         showToast('error', 'Unable to Book', messages[bookingError] || 'Something went wrong. Please try again.');
@@ -676,7 +850,7 @@ renderCalendar();
         return sub.baseReason || null;
     }
 
-    function apply(held, booked) {
+    function apply(held, booked, freshWindows) {
         let changed = false;
         let lostSelection = false;
         slots.forEach(group => group.subSlots.forEach(sub => {
@@ -688,14 +862,14 @@ renderCalendar();
             changed = true;
             if (next && sub.id === selectedSlotId) lostSelection = next;
         }));
+        if (Array.isArray(freshWindows) && JSON.stringify(freshWindows) !== JSON.stringify(consultWindows)) {
+            consultWindows = freshWindows;
+            changed = true;
+        }
         if (!changed) return;
 
         // Which days still have something bookable
-        Object.keys(availableByDate).forEach(k => delete availableByDate[k]);
-        slots.forEach(group => {
-            if (unavailableDates.has(group.date)) return;
-            if (group.subSlots.some(s => !s.unavailableReason)) availableByDate[group.date] = group;
-        });
+        indexSchedule();
 
         if (lostSelection) {
             selectedSlotId = null;
@@ -710,7 +884,10 @@ renderCalendar();
         renderNextAvailable();
         renderCalendar();
         const panel = document.getElementById('slotDetailPanel');
-        if (openDay && selectedDateKey && panel && panel.classList.contains('show') && slotsByDate[selectedDateKey]) {
+        // Redrawing replaces the window cards, so leave the panel alone while
+        // the student is typing a time into one of them
+        const typing = document.activeElement && document.activeElement.classList.contains('window-time-input');
+        if (!typing && openDay && selectedDateKey && panel && panel.classList.contains('show') && slotsByDate[selectedDateKey]) {
             showSlotDetail(openDay.dayName, openDay.dayNum, [slotsByDate[selectedDateKey]]);
         }
     }
@@ -730,6 +907,10 @@ renderCalendar();
             if (group.date < todayKey || (group.date === todayKey && mins <= nowMins)) return;
             open.push({ group, sub, mins });
         }));
+        consultWindows.forEach(w => {
+            if (w.unavailableReason || !w.gaps.length || unavailableDates.has(w.date)) return;
+            open.push({ group: { date: w.date, day: w.day }, sub: { timeStart: w.gaps[0].timeStart }, mins: parseTime(w.gaps[0].timeStart) });
+        });
         open.sort((a, b) => (a.group.date !== b.group.date ? (a.group.date < b.group.date ? -1 : 1) : a.mins - b.mins));
         if (!open.length) { el.textContent = 'No upcoming available slot'; return; }
         const next = open[0];
@@ -740,15 +921,19 @@ renderCalendar();
     function check() {
         if (busy || document.hidden) return;
         busy = true;
-        fetch(STATUS_URL, { cache: 'no-store', credentials: 'same-origin' })
+        // Windows only when this instructor publishes any
+        const url = STATUS_URL + (consultWindows.length ? '?windows=1' : '');
+        fetch(url, { cache: 'no-store', credentials: 'same-origin' })
             .then(res => (res.ok ? res.json() : null))
             .then(data => {
-                if (data && data.success) apply(new Set(data.held), new Set(data.booked));
+                if (data && data.success) apply(new Set(data.held), new Set(data.booked), data.windows);
             })
             .catch(() => { /* the next check will try again */ })
             .then(() => { busy = false; });
     }
 
+    // A refused window time asks for fresh free times straight away
+    window.refreshSlotStatus = check;
     setInterval(check, POLL_MS);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
 }());
