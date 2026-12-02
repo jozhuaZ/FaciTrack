@@ -26,6 +26,20 @@ const GRID_END_SLOT = 40;    // 8:00 PM
 // back rather than dropped, so the instructor can see nothing went missing.
 const NON_TEACHING = /^(lunch|break|consultation|research|extension|vacant|free|designation|administrative)\b/i;
 
+// Non-teaching cells the import still acts on:
+//   Extension, Research - kept in the workload as Non-Class blocks, named
+//                         for the activity
+//   Consultation        - offered as consultation slots, not kept as a block
+// Anything else non-teaching (Lunch, a break) is reported and left out.
+const NON_CLASS_TYPE = 'Non-Class';
+function activityKind(firstLine) {
+    const text = String(firstLine || '').trim();
+    if (/^consultation\b/i.test(text)) return 'Consultation';
+    if (/^extension\b/i.test(text)) return 'Extension';
+    if (/^research\b/i.test(text)) return 'Research';
+    return null;
+}
+
 const SUBJECT_CODE = /^[A-Z]{2,6}\s*\d{2,4}[A-Z]?$/;
 
 // The footer legend marks overload hours with a yellow fill.
@@ -335,6 +349,26 @@ async function parseWorkloadDocx(buffer) {
  * @param {Array<Array<Array<{lines:string[],span:number,merge?:string,fill?:string}>>>} tables
  * @param {string|null} semester
  */
+/**
+ * Consultation hours in day and time order, with back-to-back cells on the same
+ * day joined: a form that writes "Consultation" in the 8:00 and the 9:00 row
+ * means one 8:00-10:00 consultation, not two.
+ */
+function joinTouching(entries) {
+    const sorted = [...entries].sort((a, z) =>
+        DAY_NAMES.indexOf(a.day) - DAY_NAMES.indexOf(z.day) || a.startSlot - z.startSlot);
+    const out = [];
+    for (const e of sorted) {
+        const last = out[out.length - 1];
+        if (last && last.day === e.day && e.startSlot <= last.endSlot) {
+            last.endSlot = Math.max(last.endSlot, e.endSlot);
+        } else {
+            out.push({ ...e });
+        }
+    }
+    return out;
+}
+
 function interpretTables(tables, semester) {
     // Score by how many weekday headings a table has, so a signature block or
     // the legend table is never mistaken for the grid.
@@ -356,6 +390,7 @@ function interpretTables(tables, semester) {
     const warnings = [];
     const found = [];
     const skipped = [];
+    const consultations = [];
     const roomLabels = new Map();
 
     for (const owner of best.blocks) {
@@ -386,11 +421,32 @@ function interpretTables(tables, semester) {
             continue;
         }
 
+        const kind = activityKind(lines[0]);
+        if (kind === 'Consultation') {
+            consultations.push({ day, startSlot, endSlot, label });
+            continue;
+        }
+        if (kind) {
+            // A Non-Class block, filed under a subject named for the activity.
+            found.push({
+                day, startSlot, endSlot,
+                subjectCode: kind.toUpperCase(),
+                subjectName: kind,
+                section: '',
+                roomLabel: null,
+                type: NON_CLASS_TYPE,
+                activity: true,
+                overload: owner.cell.fill === OVERLOAD_FILL,
+            });
+            continue;
+        }
+
         const parsed = lines.length >= 2 ? readClassCell(lines) : null;
         if (!parsed) {
             skipped.push({
                 day, startSlot, endSlot, label,
-                reason: NON_TEACHING.test(lines[0]) ? 'Not a teaching block' : 'No subject code recognised',
+                reason: /^lunch\b/i.test(lines[0]) ? 'Lunch break'
+                    : NON_TEACHING.test(lines[0]) ? 'Not a teaching block' : 'No subject code recognised',
             });
             continue;
         }
@@ -413,7 +469,7 @@ function interpretTables(tables, semester) {
         });
     }
 
-    if (!found.length) {
+    if (!found.length && !consultations.length) {
         throw new Error('No class blocks were recognised. Each class cell needs three lines: subject code, section, then room.');
     }
 
@@ -431,7 +487,11 @@ function interpretTables(tables, semester) {
 
     return {
         semester,
-        blocks,
+        // Classes and non-class blocks share the grid, so they were checked
+        // for overlaps together above; the preview lists them apart.
+        blocks: blocks.filter(b => !b.activity),
+        activities: blocks.filter(b => b.activity),
+        consultations: joinTouching(consultations),
         skipped,
         roomLabels: [...roomLabels.values()].sort((a, z) => a.label.localeCompare(z.label)),
         warnings,
@@ -442,6 +502,7 @@ module.exports = {
     parseWorkloadDocx,
     // Shared with workload-import-pdf.js — see interpretTables.
     interpretTables,
+    NON_CLASS_TYPE,
     OVERLOAD_FILL,
     GRID_START_SLOT,
     GRID_END_SLOT,
