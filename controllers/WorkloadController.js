@@ -4,6 +4,8 @@ const AuditLogModel = require('../models/AuditLogModel');
 const UserModel = require('../models/UserModel');
 const RoomModel = require('../models/RoomModel');
 const { buildInstructorUser } = require('../utils/sessionUser')
+const appSettings = require('../services/app-settings');
+const ConsultationWindowModel = require('../models/ConsultationWindowModel');
 
 const WorkloadController = {
 
@@ -12,14 +14,18 @@ const WorkloadController = {
 
     const instructor = buildInstructorUser(req.session);
 
-    const [subjects, blockRows, rooms] = await Promise.all([
+    const [subjects, blockRows, rooms, flexibleMode] = await Promise.all([
       WorkloadModel.getSubjectsByInstructor(instructorId),
       WorkloadModel.getBlocksByInstructor(instructorId),
       RoomModel.getRooms({
         fields: 'r.id AS room_id, r.room_number, r.room_type, r.status',
         filters: { status: 'Active' },
         orderBy: 'room_number'
-      })
+      }),
+      // Consultation hours found on an imported form become slots the way the
+      // Consultation Schedule's Add button would make them: fixed slots, or a
+      // window when flexible scheduling is on.
+      appSettings.get('flexible_scheduling_enabled').catch(() => false),
     ]);
 
     const subjectsOut = subjects.map(s => ({
@@ -55,7 +61,11 @@ const WorkloadController = {
       instructor: instructor,
       pendingCount: req.pendingCount ?? 0,
       workloadData: JSON.stringify({ subjects: subjectsOut, blocks: blocksOut }),
-      rooms: rooms
+      rooms: rooms,
+      consultationMode: JSON.stringify({
+        flexible: Boolean(flexibleMode),
+        maxSessions: flexibleMode ? ConsultationWindowModel.FLEX.MAX_CAPACITY : 10,
+      }),
     });
   },
 

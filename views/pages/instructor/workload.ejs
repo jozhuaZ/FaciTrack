@@ -151,6 +151,18 @@
 .mo-field input,.mo-field select{width:100%;padding:.5rem .75rem;border:1.5px solid #e2e8f0;border-radius:9px;font-size:.84rem;color:#0f172a;outline:none;font-family:inherit;background:#fff}
 .mo-field input:focus,.mo-field select:focus{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.1)}
 .mo-row{display:grid;grid-template-columns:1fr 1fr;gap:.75rem}
+/* Block type: Class / Non-Class */
+.cm-kind{display:grid;grid-template-columns:repeat(2,1fr);gap:.4rem}
+/* Non-Class shows only the name, so it takes the whole row */
+#cmSubjectRow.is-single{grid-template-columns:1fr}
+.cm-kind-opt{position:relative;margin:0!important;text-transform:none!important}
+.cm-kind-opt input{position:absolute;opacity:0;pointer-events:none}
+.cm-kind-opt span{display:block;text-align:center;padding:.5rem .4rem;border:1.5px solid #e2e8f0;border-radius:9px;font-size:.82rem;font-weight:700;color:#475569;cursor:pointer;background:#fff;transition:border-color .15s,background .15s,color .15s}
+.cm-kind-opt:hover span{border-color:#94a3b8}
+.cm-kind-opt input:checked + span{border-color:#2563eb;background:#eff6ff;color:#1d4ed8}
+.cm-kind-opt input[value="Non-Class"]:checked + span{border-color:#6366f1;background:#eef2ff;color:#4338ca}
+.cm-kind-opt input:focus-visible + span{box-shadow:0 0 0 3px rgba(37,99,235,.2)}
+.cm-kind-opt input:disabled + span{cursor:default;opacity:.6}
 .mo-foot{padding:1rem 1.5rem;border-top:1px solid #f1f5f9;display:flex;gap:.5rem;justify-content:flex-end;background:#fafafa}
 .btn{padding:.5rem 1.15rem;border-radius:9px;font-size:.82rem;font-weight:700;cursor:pointer;border:none;font-family:inherit;display:inline-flex;align-items:center;gap:.35rem}
 .btn-ghost{background:#f1f5f9;color:#475569}
@@ -189,6 +201,31 @@
 .imp-tag{font-size:.62rem;font-weight:800;text-transform:uppercase;padding:.12rem .4rem;border-radius:5px;background:#f1f5f9;color:#64748b;white-space:nowrap}
 .imp-tag.overload{background:#fef3c7;color:#92400e}
 .imp-tag.lab{background:#fef9c3;color:#854d0e}
+.imp-tag.nonclass{background:#e0e7ff;color:#3730a3}
+
+/* Consultation hours from the form, set up like the Add Slot modal */
+.imp-cons{border:1.5px solid #e2e8f0;border-radius:10px;padding:.65rem .75rem;margin-bottom:.5rem}
+.imp-cons.is-off{background:#f8fafc}
+.imp-cons.is-off .imp-cons-grid{opacity:.5}
+.imp-cons-head{display:flex;gap:.55rem;align-items:flex-start;cursor:pointer;font-size:.8rem;color:#0f172a}
+.imp-cons-head input{margin-top:.15rem;flex-shrink:0;width:16px;height:16px}
+.imp-cons-head small{display:block;color:#64748b;font-weight:500;font-size:.72rem}
+.imp-cons-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem .6rem;margin-top:.6rem}
+.imp-cons-grid label{display:flex;flex-direction:column;gap:.25rem;font-size:.68rem;font-weight:700;color:#475569;min-width:0}
+.imp-cons-grid input,.imp-cons-grid select{width:100%;padding:.4rem .5rem;border:1.5px solid #e2e8f0;border-radius:7px;font-size:.78rem;font-family:inherit;background:#fff;color:#0f172a;box-sizing:border-box;min-width:0}
+.imp-cons-grid input:focus,.imp-cons-grid select:focus{outline:none;border-color:#2563eb}
+.imp-cons-preview{margin:.5rem 0 0;font-size:.74rem;color:#15803d;font-weight:600}
+.imp-cons-preview.warn{color:#b45309}
+.imp-cons.is-off .imp-cons-preview{color:#94a3b8;font-weight:500}
+@media(max-width:560px){.imp-cons-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Import results */
+.cr-title{font-size:.72rem;font-weight:800;text-transform:uppercase;letter-spacing:.03em;color:#475569;margin:0 0 .3rem}
+.cr-row{display:flex;flex-direction:column;gap:.15rem;padding:.55rem .75rem;font-size:.78rem;border-bottom:1px solid #f1f5f9}
+.cr-row:last-child{border-bottom:none}
+.cr-row.ok strong{color:#15803d}
+.cr-row.bad strong{color:#b91c1c}
+.cr-row span{color:#475569}
 .imp-maprow{display:grid;grid-template-columns:1fr 1fr;gap:.35rem .5rem;align-items:center;margin-bottom:.45rem}
 .imp-maprow code{font-size:.78rem;background:#f8fafc;border:1px solid #e2e8f0;border-radius:7px;padding:.4rem .55rem;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .imp-maprow code em{font-style:normal;color:#94a3b8;font-size:.68rem;margin-left:.35rem}
@@ -359,19 +396,29 @@
       <button class="mo-close" id="cmClose">×</button>
     </div>
     <div class="mo-body">
-      <div class="mo-row">
-        <div class="mo-field">
+      <%# What kind of block this is. A class needs a subject and section; a
+          non-class block (research, extension and the like) is committed time
+          the instructor names. See NON_CLASS in public/js/workload.js. %>
+      <div class="mo-field">
+        <label id="cmKindLabel">Block Type</label>
+        <div class="cm-kind" role="radiogroup" aria-labelledby="cmKindLabel">
+          <label class="cm-kind-opt"><input type="radio" name="cmKind" value="Class" checked><span>Class</span></label>
+          <label class="cm-kind-opt"><input type="radio" name="cmKind" value="Non-Class"><span>Non-Class</span></label>
+        </div>
+      </div>
+      <div class="mo-row" id="cmSubjectRow">
+        <div class="mo-field" id="cmCodeField">
           <label>Subject Code</label>
           <input type="text" id="cmSubjectCode" placeholder="e.g. ITEC 321">
         </div>
         <div class="mo-field">
-          <label>Subject Name</label>
-          <input type="text" id="cmSubjectName" placeholder="e.g. Web Systems 3">
+          <label id="cmNameLabel">Subject Name</label>
+          <input type="text" id="cmSubjectName" placeholder="e.g. Web Systems 3" maxlength="150">
         </div>
       </div>
       <div class="mo-row">
         <div class="mo-field">
-          <label>Room / Venue</label>
+          <label id="cmRoomLabel">Room / Venue</label>
           <select id="cmRoom">
               <option value="">Select a room...</option>
               <% rooms.forEach(r => { %>
@@ -383,8 +430,8 @@
           </select>
         </div>
         <div class="mo-field">
-          <label>Section</label>
-          <input type="text" id="cmSection" placeholder="e.g. BSIT 3-A">
+          <label id="cmSectionLabel">Section</label>
+          <input type="text" id="cmSection" placeholder="e.g. BSIT 3-A" maxlength="80">
         </div>
       </div>
       <div class="mo-row" id="cmTimeRow">
@@ -397,7 +444,7 @@
           <select id="cmEndSlot"></select>
         </div>
       </div>
-      <div class="mo-field">
+      <div class="mo-field" id="cmTypeField">
         <label>Class Type</label>
         <select id="cmType">
           <option value="Lecture">Lecture</option>
@@ -519,6 +566,18 @@
           <div class="imp-list" id="impBlocks"></div>
         </section>
 
+        <section class="imp-section" id="impActSection" hidden>
+          <h4>Non-class blocks <span class="imp-count" id="impActCount"></span></h4>
+          <p class="imp-hint">Research, extension and similar hours. Kept in your workload as Non-Class blocks, and left out of attendance and make-up requests.</p>
+          <div class="imp-list" id="impActivities"></div>
+        </section>
+
+        <section class="imp-section" id="impConsSection" hidden>
+          <h4>Consultation hours <span class="imp-count" id="impConsCount"></span></h4>
+          <p class="imp-hint" id="impConsHint"></p>
+          <div id="impConsultations"></div>
+        </section>
+
         <section class="imp-section" id="impSkippedSection" hidden>
           <h4>Not imported <span class="imp-count" id="impSkippedCount"></span></h4>
           <p class="imp-hint">These cells are on the form but are not teaching blocks.</p>
@@ -537,6 +596,28 @@
     <div class="mo-foot">
       <button class="btn btn-ghost" id="impCancel">Cancel</button>
       <button class="btn btn-primary" id="impConfirm" disabled>Import</button>
+    </div>
+  </div>
+</div>
+
+<!-- What happened to each consultation hour the import added -->
+<div class="mo" id="consultResultModal">
+  <div class="mo-box imp-box">
+    <div class="mo-head">
+      <div style="flex:1;min-width:0">
+        <h3>Workload imported</h3>
+        <p class="mo-meta" id="crMeta"></p>
+      </div>
+      <button class="mo-close" id="crClose">&times;</button>
+    </div>
+    <div class="mo-body imp-body">
+      <h4 class="cr-title">Consultation hours</h4>
+      <div class="imp-list" id="crList"></div>
+      <p class="imp-hint" style="margin-top:.6rem">Anything not added can be set up from your <a href="/instructor/schedule">Consultation Schedule</a>.</p>
+    </div>
+    <div class="mo-foot">
+      <a class="btn btn-ghost" href="/instructor/schedule">Open Consultation Schedule</a>
+      <button class="btn btn-primary" id="crDone">Done</button>
     </div>
   </div>
 </div>
@@ -576,6 +657,7 @@
 <script>
   window.__INSTRUCTOR_ID__ = '<%= instructor.id %>';
   window.__WORKLOAD_DATA__ = <%- workloadData %>;
+  window.__CONSULT_MODE__ = <%- consultationMode %>;
 </script>
 <script src="/js/workload.js?v=<%= assetVersion %>"></script>
 <%- include('../../partials/footer') %>

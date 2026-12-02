@@ -1,6 +1,21 @@
 const pool = require('../configs/db');
 
+/**
+ * Workload blocks that are not classes ("Non-Class": research, extension and
+ * the like): time the instructor is committed to, so consultations still
+ * cannot be booked over it, but nothing a student attends, a dean takes
+ * attendance for, or a make-up class replaces.
+ *
+ * 'Extension' and 'Research' were briefly types of their own; they are kept
+ * here so any block saved that way is still treated as non-class.
+ */
+const NON_CLASS_TYPE = 'Non-Class';
+const ACTIVITY_TYPES = [NON_CLASS_TYPE, 'Extension', 'Research'];
+
 const WorkloadModel = {
+
+  NON_CLASS_TYPE,
+  ACTIVITY_TYPES,
 
   /**
    * Find teaching workload that overlaps a proposed consultation range.

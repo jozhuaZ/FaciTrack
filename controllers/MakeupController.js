@@ -223,7 +223,8 @@ const MakeupController = {
             const appts = await AppointmentModel.getAppointmentsByInstructor(req.session.userId);
 
             // The real timetable is the list of classes that can be made up
-            const blocks = await WorkloadModel.getBlocksByInstructor(req.session.userId);
+            const blocks = (await WorkloadModel.getBlocksByInstructor(req.session.userId))
+                .filter(b => !WorkloadModel.ACTIVITY_TYPES.includes(b.class_type));
             const missedClasses = blocks.map(b => ({
                 id: b.id,
                 subjectCode: b.subject_code,

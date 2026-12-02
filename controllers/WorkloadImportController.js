@@ -174,6 +174,8 @@ const WorkloadImportController = {
                 fileName: req.file.originalname,
                 semester: parsed.semester,
                 blocks,
+                activities: parsed.activities || [],
+                consultations: parsed.consultations || [],
                 rooms: roomMatches,
                 skipped: parsed.skipped,
                 warnings: parsed.warnings,

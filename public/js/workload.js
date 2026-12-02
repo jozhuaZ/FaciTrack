@@ -20,9 +20,22 @@
     'Lecture': '#f97316',
     'Laboratory': '#eab308',
     'Online': '#0ea5e9',
-    'Make Up Class': '#10b981'
+    'Make Up Class': '#10b981',
+    'Non-Class': '#6366f1'
   };
-  function typeColor(t) { return TYPE_COLORS[t] || '#3b82f6'; }
+  function typeColor(t) { return TYPE_COLORS[isActivity(t) ? NON_CLASS : t] || '#3b82f6'; }
+
+  // Committed time that is not a class: research, extension and the like. The
+  // instructor names it; no subject code, section or room is needed, and it is
+  // saved under a subject named for it. 'Extension' and 'Research' were briefly
+  // types of their own and still count. Mirrors WorkloadModel.ACTIVITY_TYPES.
+  const NON_CLASS = 'Non-Class';
+  const ACTIVITY_TYPES = [NON_CLASS, 'Extension', 'Research'];
+  function isActivity(t) { return ACTIVITY_TYPES.indexOf(t) !== -1; }
+
+  // How the Consultation Schedule's Add button makes consultation time, so the
+  // consultation hours found on an imported form are created the same way.
+  const CONSULT_MODE = window.__CONSULT_MODE__ || { flexible: false, maxSessions: 10 };
 
   // slot index → "7:00 AM", "7:30 AM", "12:00 PM" …
   function slotLabel(s) {
@@ -63,31 +76,39 @@
   function autoSave() {
     setStatus('saving');
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(async () => {
-      try {
-        const subjects = [];
-        const serverBlocks = {};
-        Object.values(blocks).forEach(b => {
-          if (b.type === 'Make Up Class') return;
-          if (!subjects.find(s => s.code === b.subjectCode)) {
-            subjects.push({ id: b.subjectCode, code: b.subjectCode, name: b.subjectName, color: typeColor(b.type), units: 0 });
-          }
-          serverBlocks[`${b.day}_${b.startSlot}`] = {
-            subjectId: b.subjectCode, roomId: b.roomId, room: b.room, section: b.section,
-            type: b.type, duration: b.endSlot - b.startSlot, color: typeColor(b.type)
-          };
-        });
-        const r = await fetch('/instructor/workload/save', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ subjects, blocks: serverBlocks })
-        });
-        console.log('[autoSave] response status:', r.status);
-        const j = await r.json();
-        console.log('[autoSave] response body:', j);
-        if (!j.success) throw new Error('fail');
-        setStatus('saved');
-      } catch (e) { setStatus('local'); }
-    }, 800);
+    saveTimer = setTimeout(saveNow, 800);
+  }
+
+  /**
+   * Save the grid now and say whether it worked. The import awaits this before
+   * creating consultation slots: the server refuses a slot that overlaps the
+   * saved workload, so the slots have to be checked against the new one.
+   */
+  async function saveNow() {
+    clearTimeout(saveTimer);
+    setStatus('saving');
+    try {
+      const subjects = [];
+      const serverBlocks = {};
+      Object.values(blocks).forEach(b => {
+        if (b.type === 'Make Up Class') return;
+        if (!subjects.find(s => s.code === b.subjectCode)) {
+          subjects.push({ id: b.subjectCode, code: b.subjectCode, name: b.subjectName, color: typeColor(b.type), units: 0 });
+        }
+        serverBlocks[`${b.day}_${b.startSlot}`] = {
+          subjectId: b.subjectCode, roomId: b.roomId, room: b.room, section: b.section,
+          type: b.type, duration: b.endSlot - b.startSlot, color: typeColor(b.type)
+        };
+      });
+      const r = await fetch('/instructor/workload/save', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subjects, blocks: serverBlocks })
+      });
+      const j = await r.json();
+      if (!j.success) throw new Error('fail');
+      setStatus('saved');
+      return true;
+    } catch (e) { setStatus('local'); return false; }
   }
 
   function setStatus(s) {
@@ -310,7 +331,7 @@
 
       el.innerHTML = `
       <button class="cb-del" title="Remove">✕</button>
-      <span class="cb-code">${esc(b.subjectCode)}</span>
+      <span class="cb-code">${esc(isActivity(b.type) ? (b.subjectName || NON_CLASS) : b.subjectCode)}</span>
       <span class="cb-time">${rangeLabel(b.startSlot, b.endSlot)}</span>
       ${b.room ? `<span class="cb-room">📍 ${esc(b.room)}</span>` : ''}
       ${b.section ? `<span class="cb-sect">${esc(b.section)}</span>` : ''}
@@ -431,18 +452,62 @@
   }
 
   /* ── Modal ── */
+  /* ── Block type: Class or Non-Class ── */
+
+  function kindInputs() { return Array.from(document.querySelectorAll('input[name="cmKind"]')); }
+  /** 'Class' or 'Non-Class', whichever is picked at the top of the editor. */
+  function selectedKind() {
+    const picked = kindInputs().find(i => i.checked);
+    return picked ? picked.value : 'Class';
+  }
+  /** The type a block is saved with: Non-Class, or the class type. */
+  function selectedType() {
+    return selectedKind() === 'Class' ? document.getElementById('cmType').value : NON_CLASS;
+  }
+
+  /**
+   * Show the fields the chosen kind needs. A class has a subject code and
+   * name, a section and a class type. A non-class block has only a name
+   * ("Research", "Extension"), optional details and an optional venue.
+   */
+  function applyKind() {
+    const activity = selectedKind() !== 'Class';
+    document.getElementById('cmCodeField').hidden = activity;
+    document.getElementById('cmSubjectRow').classList.toggle('is-single', activity);
+    document.getElementById('cmTypeField').hidden = activity;
+    document.getElementById('cmNameLabel').textContent = activity ? 'Name' : 'Subject Name';
+    document.getElementById('cmSubjectName').placeholder = activity ? 'e.g. Research, Extension' : 'e.g. Web Systems 3';
+    document.getElementById('cmSectionLabel').textContent = activity ? 'Details (optional)' : 'Section';
+    document.getElementById('cmSection').placeholder = activity ? 'e.g. Thesis advising' : 'e.g. BSIT 3-A';
+    document.getElementById('cmRoomLabel').textContent = activity ? 'Venue (optional)' : 'Room / Venue';
+
+    const modal = document.getElementById('cellModal');
+    if (modal.dataset.mode !== 'makeup') {
+      const verb = modal.dataset.mode === 'edit' ? 'Edit' : 'Add';
+      document.getElementById('cmTitle').textContent = `${verb} ${activity ? 'Non-Class' : 'Class'} Block`;
+    }
+  }
+
   function openModal(key, day, startSlot, endSlot) {
     editingKey = key;
     const b = key ? blocks[key] : null;
     const isMakeUp = b && b.type === 'Make Up Class';
+    const activity = b && isActivity(b.type);
 
-    document.getElementById('cmTitle').textContent = b ? (isMakeUp ? 'Make-Up Class (Read Only)' : 'Edit Class Block') : 'Add Class Block';
+    const modal = document.getElementById('cellModal');
+    modal.dataset.mode = isMakeUp ? 'makeup' : (b ? 'edit' : 'add');
+    document.getElementById('cmTitle').textContent = 'Make-Up Class (Read Only)';
     document.getElementById('cmMetaText').textContent = `${day}  ·  ${rangeLabel(startSlot, endSlot)}`;
-    document.getElementById('cmSubjectCode').value = b ? b.subjectCode : '';
+    // A non-class block's code is generated from its name, so only the name
+    // is shown; the code field starts empty should it become a class.
+    document.getElementById('cmSubjectCode').value = b && !activity ? b.subjectCode : '';
     document.getElementById('cmSubjectName').value = b ? b.subjectName : '';
     document.getElementById('cmRoom').value = b ? (b.roomId || '') : '';
     document.getElementById('cmSection').value = b ? (b.section || '') : '';
-    document.getElementById('cmType').value = b ? (b.type || 'Lecture') : 'Lecture';
+    document.getElementById('cmType').value = b && !activity ? (b.type || 'Lecture') : 'Lecture';
+    const kind = activity ? NON_CLASS : 'Class';
+    kindInputs().forEach(i => { i.checked = i.value === kind; i.disabled = isMakeUp; });
+    applyKind();
     document.getElementById('cmRemove').style.display = (b && !isMakeUp) ? 'inline-flex' : 'none';    populateTimeSelects(startSlot, endSlot);
 
     ['cmSubjectCode', 'cmSubjectName', 'cmRoom', 'cmSection', 'cmType', 'cmStartSlot', 'cmEndSlot'].forEach(id => {
@@ -453,28 +518,40 @@
     const saveBtn = document.getElementById('cmSave');
     if (saveBtn) saveBtn.style.display = isMakeUp ? 'none' : '';
 
-    const modal = document.getElementById('cellModal');
     modal.dataset.day = day;
 
     showMo('cellModal');
-    if (!isMakeUp) setTimeout(() => document.getElementById('cmSubjectCode').focus(), 80);
+    if (!isMakeUp) {
+      setTimeout(() => document.getElementById(activity ? 'cmSubjectName' : 'cmSubjectCode').focus(), 80);
+    }
   }
 
   function saveCell() {
     if (editingKey && blocks[editingKey] && blocks[editingKey].type === 'Make Up Class') return;
 
-    const code = document.getElementById('cmSubjectCode').value.trim();
-    const name = document.getElementById('cmSubjectName').value.trim();
+    const type = selectedType();
+    const activity = isActivity(type);
+    // A non-class block needs only a name; it is filed under a subject whose
+    // code is that name, and the section field holds optional details.
+    const name = document.getElementById('cmSubjectName').value.trim().replace(/\s+/g, ' ');
+    const code = activity ? name.toUpperCase().slice(0, 30) : document.getElementById('cmSubjectCode').value.trim();
     const section = document.getElementById('cmSection').value.trim();
     const startSlot = parseInt(document.getElementById('cmStartSlot').value);
     const endSlot = parseInt(document.getElementById('cmEndSlot').value);
     const day = document.getElementById('cellModal').dataset.day;
-    const type = document.getElementById('cmType').value;
 
+    if (activity && !name) { toast('Give this block a name, e.g. Research or Extension', 'error'); return; }
     if (!code) { toast('Subject code is required', 'error'); return; }
     if (!name) { toast('Subject name is required', 'error'); return; }
-    if (!section) { toast('Section is required', 'error'); return; }
+    if (!section && !activity) { toast('Section is required', 'error'); return; }
     if (endSlot <= startSlot) { toast('End time must be after start time', 'error'); return; }
+    // The server only lets a Laboratory class into a lab room, and would
+    // otherwise refuse the whole save after the editor had already closed.
+    const pickedRoom = document.getElementById('cmRoom');
+    if (activity && pickedRoom.options[pickedRoom.selectedIndex]?.dataset.roomtype === 'Laboratory') {
+      toast(`A laboratory room can only hold a Laboratory class. Pick another venue for ${name}, or none.`, 'error');
+      return;
+    }
 
     // Overlap check (exclude current editing key)
     for (let s = startSlot; s < endSlot; s++) {
@@ -491,7 +568,8 @@
 
     const roomSelect = document.getElementById('cmRoom');
     const roomId = roomSelect.value || null;
-    const roomLabel = roomSelect.options[roomSelect.selectedIndex]?.text || '';
+    // No room picked means no label: the placeholder option's text is not a room.
+    const roomLabel = roomId ? (roomSelect.options[roomSelect.selectedIndex]?.text || '') : '';
 
     const newKey = `${day}_${startSlot}`;
     blocks[newKey] = {
@@ -559,7 +637,8 @@
     const totalHalfHours = all.reduce((s, b) => s + (b.endSlot - b.startSlot), 0);
     document.getElementById('statBlocks').textContent = all.length;
     document.getElementById('statHours').textContent = (totalHalfHours / 2).toFixed(1).replace('.0', '');
-    document.getElementById('statSubjects').textContent = new Set(all.map(b => b.subjectCode)).size;
+    document.getElementById('statSubjects').textContent =
+      new Set(all.filter(b => !isActivity(b.type)).map(b => b.subjectCode)).size;
     document.getElementById('statRooms').textContent = new Set(all.map(b => b.room).filter(Boolean)).size;
   }
 
@@ -762,15 +841,34 @@ body{font-family:Arial,sans-serif;font-size:7.5pt;color:#000;background:#fff;-we
     importData = data;
     const rooms = roomOptions();
 
+    data.activities = data.activities || [];
+    data.consultations = data.consultations || [];
+
     document.getElementById('impLoading').hidden = true;
     document.getElementById('impResult').hidden = false;
     document.getElementById('impConfirm').disabled = false;
-    document.getElementById('impConfirm').textContent = `Import ${data.blocks.length} class${data.blocks.length === 1 ? '' : 'es'}`;
     document.getElementById('impMeta').textContent = [data.fileName, data.semester].filter(Boolean).join(' · ');
 
     const hours = data.blocks.reduce((n, b) => n + (b.endSlot - b.startSlot), 0) / 2;
-    document.getElementById('impSummary').textContent =
-      `${data.blocks.length} classes · ${hours} teaching hours per week`;
+    const summary = [`${data.blocks.length} class${data.blocks.length === 1 ? '' : 'es'}`, `${hours} teaching hour${hours === 1 ? '' : 's'} per week`];
+    if (data.activities.length) summary.push(`${data.activities.length} non-class block${data.activities.length === 1 ? '' : 's'}`);
+    if (data.consultations.length) summary.push(`${data.consultations.length} consultation hour${data.consultations.length === 1 ? '' : 's'}`);
+    document.getElementById('impSummary').textContent = summary.join(' · ');
+
+    // Research, extension and the like: kept in the workload as Non-Class blocks
+    document.getElementById('impActSection').hidden = !data.activities.length;
+    document.getElementById('impActCount').textContent = `(${data.activities.length})`;
+    document.getElementById('impActivities').innerHTML = data.activities.map(b => `
+      <div class="imp-row">
+        <span class="imp-when">${esc(b.day.slice(0, 3))} · ${esc(rangeLabel(b.startSlot, b.endSlot))}</span>
+        <span class="imp-what">${esc(b.subjectName || NON_CLASS)}<small>Added to your workload as a non-class block</small></span>
+        <span class="imp-tag nonclass">Non-class</span>
+        ${b.overload ? '<span class="imp-tag overload">Overload</span>' : ''}
+      </div>`).join('');
+
+    // Consultation: becomes consultation slots, set up here before importing
+    renderConsultEditor(data.consultations);
+    updateImportButton();
 
     // Rooms the form names but the system does not recognise outright
     const needsMapping = data.rooms.filter(r => r.confidence !== 'exact');
@@ -819,6 +917,207 @@ body{font-family:Arial,sans-serif;font-size:7.5pt;color:#000;background:#fff;-we
     document.getElementById('impReplaceHint').textContent = existing
       ? `Removes the ${existing} block${existing === 1 ? '' : 's'} already on my schedule`
       : 'My schedule is empty, so nothing is removed';
+  }
+
+  /* ── Import: consultation hours → consultation slots ──
+   *
+   * Each Consultation cell on the form is offered as consultation time with the
+   * same settings the Consultation Schedule's Add button asks for: first date,
+   * start and end, sessions, and how many weeks it repeats. Nothing is created
+   * until the instructor imports; then each row goes to the same endpoint Add
+   * uses, so the server applies every rule it always does.
+   */
+
+  const JS_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const CONSULT_FIRST = 7 * 60;   // 7:00 AM, the workload grid's first hour
+  const CONSULT_LAST = 20 * 60;   // 8:00 PM, its last
+  const CONSULT_STEP = 15;
+
+  function minsLabel(mins) {
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+  }
+  function minsLength(mins) {
+    const h = Math.floor(mins / 60), m = mins % 60;
+    if (!h) return `${m} minutes`;
+    return `${h} hour${h === 1 ? '' : 's'}${m ? ` ${m} min` : ''}`;
+  }
+  function dateKeyOf(d) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  function parseDateKey(key) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key || '');
+    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+  }
+  /** Tomorrow onward, as the Consultation Schedule allows. */
+  function firstBookableKey() {
+    const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 1);
+    return dateKeyOf(d);
+  }
+  /** The first date on or after tomorrow that falls on `day`. */
+  function nextDateFor(day) {
+    const d = parseDateKey(firstBookableKey());
+    const want = JS_DAYS.indexOf(day);
+    while (d.getDay() !== want) d.setDate(d.getDate() + 1);
+    return dateKeyOf(d);
+  }
+  function timeOptions(selected, from, to) {
+    let out = '';
+    for (let t = from; t <= to; t += CONSULT_STEP) {
+      out += `<option value="${t}"${t === selected ? ' selected' : ''}>${minsLabel(t)}</option>`;
+    }
+    return out;
+  }
+
+  function renderConsultEditor(list) {
+    const section = document.getElementById('impConsSection');
+    section.hidden = !list.length;
+    document.getElementById('impConsCount').textContent = `(${list.length})`;
+    document.getElementById('impConsHint').textContent = CONSULT_MODE.flexible
+      ? 'Each one becomes a consultation window, the same as Add on your Consultation Schedule. Sessions is the most bookings it takes; students enter how long they need.'
+      : 'Each one becomes consultation slots, the same as Add on your Consultation Schedule. The time is divided equally among the sessions.';
+
+    // Kept short so the fields line up; the hint and each row's preview say
+    // what a session means in this mode.
+    const sessionsLabel = 'Sessions';
+    document.getElementById('impConsultations').innerHTML = list.map((c, i) => {
+      const start = c.startSlot * 30, end = c.endSlot * 30;
+      return `
+      <div class="imp-cons" data-i="${i}">
+        <label class="imp-cons-head">
+          <input type="checkbox" data-f="include" checked>
+          <span><strong>${esc(c.day)} · ${esc(rangeLabel(c.startSlot, c.endSlot))}</strong>
+            <small>From the form. Untick to leave it out.</small></span>
+        </label>
+        <div class="imp-cons-grid">
+          <label>First date
+            <input type="date" data-f="date" min="${firstBookableKey()}" value="${nextDateFor(c.day)}">
+          </label>
+          <label>Start
+            <select data-f="start">${timeOptions(start, CONSULT_FIRST, CONSULT_LAST - CONSULT_STEP)}</select>
+          </label>
+          <label>End
+            <select data-f="end">${timeOptions(end, CONSULT_FIRST + CONSULT_STEP, CONSULT_LAST)}</select>
+          </label>
+          <label>${esc(sessionsLabel)}
+            <input type="number" data-f="sessions" min="1" max="${CONSULT_MODE.maxSessions}" step="1" value="3" inputmode="numeric">
+          </label>
+          <label>Repeat for (weeks)
+            <input type="number" data-f="weeks" min="1" max="52" step="1" value="1" inputmode="numeric">
+          </label>
+        </div>
+        <p class="imp-cons-preview" aria-live="polite"></p>
+      </div>`;
+    }).join('');
+
+    document.querySelectorAll('#impConsultations .imp-cons').forEach(paintConsultRow);
+  }
+
+  /** One row's settings, checked the way the Add Slot modal checks them. */
+  function readConsultRow(row) {
+    const get = f => row.querySelector(`[data-f="${f}"]`);
+    const date = get('date').value;
+    const d = parseDateKey(date);
+    const start = parseInt(get('start').value, 10);
+    const end = parseInt(get('end').value, 10);
+    const sessions = Number(get('sessions').value);
+    const weeks = Number(get('weeks').value);
+    const out = { include: get('include').checked, date, day: d ? JS_DAYS[d.getDay()] : null, start, end, sessions, weeks };
+
+    if (!d) out.problem = 'Pick a first date.';
+    else if (date < firstBookableKey()) out.problem = 'Consultation time starts from tomorrow. Pick a later date.';
+    else if (!(end > start)) out.problem = 'The end time must be after the start time.';
+    else if (!Number.isInteger(sessions) || sessions < 1 || sessions > CONSULT_MODE.maxSessions) {
+      out.problem = `Sessions must be between 1 and ${CONSULT_MODE.maxSessions}.`;
+    } else if (!CONSULT_MODE.flexible && Math.floor((end - start) / sessions) < 1) {
+      out.problem = `${minsLength(end - start)} is too short to divide among ${sessions} sessions.`;
+    } else if (!Number.isInteger(weeks) || weeks < 1 || weeks > 52) {
+      out.problem = 'Repeat for must be between 1 and 52 weeks.';
+    }
+    return out;
+  }
+
+  function paintConsultRow(row) {
+    const v = readConsultRow(row);
+    const el = row.querySelector('.imp-cons-preview');
+    row.classList.toggle('is-off', !v.include);
+    row.querySelectorAll('.imp-cons-grid input, .imp-cons-grid select').forEach(f => { f.disabled = !v.include; });
+    el.classList.toggle('warn', Boolean(v.problem) && v.include);
+    if (!v.include) { el.textContent = 'Not added to your consultation schedule.'; return; }
+    if (v.problem) { el.textContent = v.problem; return; }
+
+    const total = v.end - v.start;
+    const split = CONSULT_MODE.flexible
+      ? `up to ${v.sessions} session${v.sessions === 1 ? '' : 's'} · students enter how long they need`
+      : (v.sessions === 1 ? 'one session of ' + minsLength(total)
+        : `${v.sessions} sessions of ${minsLength(Math.floor(total / v.sessions))}`);
+    const first = parseDateKey(v.date).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' });
+    const when = v.weeks === 1 ? `${v.day}, ${first} only` : `every ${v.day} for ${v.weeks} weeks from ${first}`;
+    el.textContent = `${minsLength(total)} · ${split} · ${when}`;
+  }
+
+  function updateImportButton() {
+    if (!importData) return;
+    const blocksCount = importData.blocks.length + importData.activities.length;
+    const consults = Array.from(document.querySelectorAll('#impConsultations .imp-cons'))
+      .filter(r => r.querySelector('[data-f="include"]').checked).length;
+    const parts = [`Import ${blocksCount} block${blocksCount === 1 ? '' : 's'}`];
+    if (consults) parts.push(`${consults} consultation${consults === 1 ? '' : 's'}`);
+    document.getElementById('impConfirm').textContent = parts.join(' + ');
+  }
+
+  /**
+   * The consultation rows the instructor kept, or null when one of them needs
+   * fixing — the import waits until they all make sense, rather than creating
+   * some slots and silently dropping the rest.
+   */
+  function collectConsultations() {
+    const rows = Array.from(document.querySelectorAll('#impConsultations .imp-cons'));
+    const kept = [];
+    for (const row of rows) {
+      const v = readConsultRow(row);
+      if (!v.include) continue;
+      if (v.problem) {
+        row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        toast(`${v.day || 'Consultation'}: ${v.problem}`, 'error');
+        return null;
+      }
+      kept.push(v);
+    }
+    return kept;
+  }
+
+  /** Create each consultation row through the endpoint Add uses, one at a time. */
+  async function createConsultations(list) {
+    const results = [];
+    for (const c of list) {
+      const label = `${c.day} · ${minsLabel(c.start)} – ${minsLabel(c.end)}`;
+      const base = { date: c.date, day: c.day, timeStart: minsLabel(c.start), timeEnd: minsLabel(c.end), repeatWeeks: c.weeks };
+      const url = CONSULT_MODE.flexible ? '/instructor/schedule/windows/save' : '/instructor/schedule/save';
+      const body = CONSULT_MODE.flexible ? { ...base, capacity: c.sessions } : { ...base, maxCapacity: c.sessions };
+      try {
+        const res = await fetch(url, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        });
+        const json = await res.json().catch(() => ({}));
+        results.push(json.success
+          ? { label, ok: true, message: json.message || 'Saved.' }
+          : { label, ok: false, message: (json.error && json.error.message) || 'Could not be saved.' });
+      } catch (err) {
+        results.push({ label, ok: false, message: 'Could not reach FaciTrack. Add it from your Consultation Schedule.' });
+      }
+    }
+    return results;
+  }
+
+  function showConsultResults(results, headline) {
+    document.getElementById('crMeta').textContent = headline;
+    document.getElementById('crList').innerHTML = results.map(r => `
+      <div class="cr-row ${r.ok ? 'ok' : 'bad'}">
+        <strong>${r.ok ? '✓' : '✕'} ${esc(r.label)}</strong>
+        <span>${esc(r.message)}</span>
+      </div>`).join('');
+    showMo('consultResultModal');
   }
 
   /** One imported row, resolved into the shape `blocks` stores. */
@@ -872,6 +1171,12 @@ body{font-family:Arial,sans-serif;font-size:7.5pt;color:#000;background:#fff;-we
   function applyImport() {
     if (!importData) return;
 
+    // Consultation rows are checked first, so a mistake there stops the import
+    // before anything on the grid changes.
+    const consults = collectConsultations();
+    if (consults === null) return;
+    pendingConsults = consults;
+
     const mode = document.querySelector('input[name="impMode"]:checked').value;
     const rooms = roomOptions();
 
@@ -881,7 +1186,9 @@ body{font-family:Arial,sans-serif;font-size:7.5pt;color:#000;background:#fff;-we
       chosen[sel.dataset.roomLabel] = sel.value || null;
     });
 
-    const prepared = importData.blocks.map(b => prepareImported(b, chosen, rooms));
+    // Non-class blocks go in with the classes; they share the grid.
+    const prepared = importData.blocks.concat(importData.activities || [])
+      .map(b => prepareImported(b, chosen, rooms));
 
     // Replace was already an explicit "clear my schedule first", so there is
     // nothing left to ask about. Make-up classes survive it, matching what the
@@ -918,6 +1225,8 @@ body{font-family:Arial,sans-serif;font-size:7.5pt;color:#000;background:#fff;-we
 
   // Held only while the conflict dialog is open.
   let pendingMerge = null;
+  // Consultation rows chosen in the preview, created once the blocks are in.
+  let pendingConsults = [];
 
   function renderMergeConflicts() {
     const { prepared, conflicts, decisions } = pendingMerge;
@@ -970,7 +1279,7 @@ body{font-family:Arial,sans-serif;font-size:7.5pt;color:#000;background:#fff;-we
    * Overlaps are recomputed here rather than reused from the dialog: an earlier
    * row in this same pass may already have changed what is on the grid.
    */
-  function commitImport(prepared, decisions) {
+  async function commitImport(prepared, decisions) {
     let added = 0, displaced = 0, kept = 0, blocked = 0;
 
     prepared.forEach((b, i) => {
@@ -985,13 +1294,36 @@ body{font-family:Arial,sans-serif;font-size:7.5pt;color:#000;background:#fff;-we
     hideMo('mergeConflictModal');
     hideMo('importModal');
     renderBlocks();
-    autoSave();
 
-    const parts = [`Imported ${added} class${added === 1 ? '' : 'es'}`];
+    const parts = [`Imported ${added} block${added === 1 ? '' : 's'}`];
     if (displaced) parts.push(`${displaced} block${displaced === 1 ? '' : 's'} replaced`);
     if (kept) parts.push(`${kept} of yours kept`);
     if (blocked) parts.push(`${blocked} skipped over a make-up class`);
-    toast(parts.join(' · '), blocked ? 'info' : 'success');
+
+    const consults = pendingConsults;
+    pendingConsults = [];
+    if (!consults.length) {
+      autoSave();
+      toast(parts.join(' · '), blocked ? 'info' : 'success');
+      return;
+    }
+
+    // The workload has to be saved first: the server checks each consultation
+    // against the saved timetable, and a replaced class must not block it.
+    toast('Saving your workload, then adding consultation hours…', 'info');
+    const saved = await saveNow();
+    if (!saved) {
+      showConsultResults(consults.map(c => ({
+        label: `${c.day} · ${minsLabel(c.start)} – ${minsLabel(c.end)}`,
+        ok: false,
+        message: 'Not added, because your workload could not be saved. Add it from your Consultation Schedule.',
+      })), parts.join(' · '));
+      return;
+    }
+    const results = await createConsultations(consults);
+    const done = results.filter(r => r.ok).length;
+    parts.push(`${done} of ${results.length} consultation${results.length === 1 ? '' : 's'} added`);
+    showConsultResults(results, parts.join(' · '));
   }
 
   /* ── Wire ── */
@@ -999,6 +1331,7 @@ body{font-family:Arial,sans-serif;font-size:7.5pt;color:#000;background:#fff;-we
     document.getElementById('cmSave').addEventListener('click', saveCell);
     document.getElementById('cmCancel').addEventListener('click', () => {
       // Re-enable inputs in case a make-up class modal was open
+      kindInputs().forEach(i => { i.disabled = false; });
       ['cmSubjectCode', 'cmSubjectName', 'cmRoom', 'cmSection', 'cmType'].forEach(id => {
         const el = document.getElementById(id); if (el) el.disabled = false;
       });
@@ -1006,6 +1339,7 @@ body{font-family:Arial,sans-serif;font-size:7.5pt;color:#000;background:#fff;-we
       hideMo('cellModal');
     });
     document.getElementById('cmClose').addEventListener('click', () => {
+      kindInputs().forEach(i => { i.disabled = false; });
       ['cmSubjectCode', 'cmSubjectName', 'cmRoom', 'cmSection', 'cmType'].forEach(id => {
         const el = document.getElementById(id); if (el) el.disabled = false;
       });
@@ -1031,9 +1365,12 @@ body{font-family:Arial,sans-serif;font-size:7.5pt;color:#000;background:#fff;-we
       }
     });
     document.getElementById('cmRoom').addEventListener('change', function () {
+      // A venue for a non-class block says nothing about a class type
+      if (selectedKind() !== 'Class') return;
       const roomType = this.options[this.selectedIndex]?.dataset.roomtype || '';
       document.getElementById('cmType').value = typeForRoomType(roomType, 'Lecture');
     });
+    kindInputs().forEach(input => input.addEventListener('change', applyKind));
 
     // Import from a workload form
     document.getElementById('btnImportWorkload').addEventListener('click', () => {
@@ -1041,6 +1378,18 @@ body{font-family:Arial,sans-serif;font-size:7.5pt;color:#000;background:#fff;-we
     });
     document.getElementById('importFileInput').addEventListener('change', onImportFile);
     document.getElementById('impConfirm').addEventListener('click', applyImport);
+    // Consultation rows: repaint the one being edited and recount the button
+    ['input', 'change'].forEach(evt => {
+      document.getElementById('impConsultations').addEventListener(evt, function (e) {
+        const row = e.target.closest('.imp-cons');
+        if (!row) return;
+        paintConsultRow(row);
+        updateImportButton();
+      });
+    });
+    ['crClose', 'crDone'].forEach(id => {
+      document.getElementById(id).addEventListener('click', () => hideMo('consultResultModal'));
+    });
     ['impCancel', 'impClose'].forEach(id => {
       document.getElementById(id).addEventListener('click', () => hideMo('importModal'));
     });
@@ -1051,7 +1400,8 @@ body{font-family:Arial,sans-serif;font-size:7.5pt;color:#000;background:#fff;-we
       document.getElementById(id).addEventListener('click', function (e) {
         if (e.target === this) {
           if (id === 'cellModal') {
-            ['cmSubjectCode', 'cmSubjectName', 'cmRoom', 'cmSection', 'cmType'].forEach(fid => {
+            kindInputs().forEach(i => { i.disabled = false; });
+      ['cmSubjectCode', 'cmSubjectName', 'cmRoom', 'cmSection', 'cmType'].forEach(fid => {
               const el = document.getElementById(fid); if (el) el.disabled = false;
             });
             const saveBtn = document.getElementById('cmSave'); if (saveBtn) saveBtn.style.display = '';
@@ -1095,7 +1445,7 @@ body{font-family:Arial,sans-serif;font-size:7.5pt;color:#000;background:#fff;-we
     document.getElementById('clearCancel').addEventListener('click', () => hideMo('clearModal'));
     document.getElementById('clearConfirm').addEventListener('click', confirmClearAll);
 
-    ['cellModal', 'clearModal', 'exportModal', 'removeBlockModal', 'importModal', 'mergeConflictModal'].forEach(id => {
+    ['cellModal', 'clearModal', 'exportModal', 'removeBlockModal', 'importModal', 'mergeConflictModal', 'consultResultModal'].forEach(id => {
       document.getElementById(id)?.addEventListener('click', function (e) {
         if (e.target === this) hideMo(id);
       });
@@ -1128,7 +1478,9 @@ body{font-family:Arial,sans-serif;font-size:7.5pt;color:#000;background:#fff;-we
             roomId: sb.roomId,
             room: sb.room || '',
             section: sb.section || '',
-            type: sb.type || 'Lecture',
+            // Blocks saved as 'Extension' or 'Research' before the two were
+            // merged become Non-Class; the next save stores them that way.
+            type: isActivity(sb.type) ? NON_CLASS : (sb.type || 'Lecture'),
             color: sb.color || typeColor(sb.type),
           };
         });

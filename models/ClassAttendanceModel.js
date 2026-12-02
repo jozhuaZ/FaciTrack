@@ -110,7 +110,10 @@ const ClassAttendanceModel = {
                FROM workload_blocks wb
                LEFT JOIN workload_subjects ws ON ws.id = wb.subject_id
                LEFT JOIN rooms r ON r.id = wb.room_id
-              WHERE wb.instructor_id IN (?)`,
+              WHERE wb.instructor_id IN (?)
+                -- Non-class hours (research, extension) are not classes to attend.
+                -- Same list as WorkloadModel.ACTIVITY_TYPES.
+                AND COALESCE(wb.class_type, '') NOT IN ('Non-Class', 'Extension', 'Research')`,
             [ids]
         );
 
