@@ -79,12 +79,14 @@ function matchRooms(formRooms, rooms) {
         match = key.flat && candidates.find(r => r.key.flat.includes(key.flat) || key.flat.includes(r.key.flat));
         if (match) return describe(form, building, match, 'suggested');
 
-        // Same room number, and the room is the kind of room the form implies.
-        // "TR002" is a lecture room, so it lands on Room 002 rather than IT LAB 2.
+        // Same room number, and only if the room is the kind of room the form
+        // implies. "TR002" is a lecture room, so it may land on Room 002 — but
+        // with no lecture room numbered 2 it must stay unmatched. It used to
+        // fall back to any room with that number, which put a lecture class
+        // in IT LAB 2 just because both end in 2.
         if (key.number) {
             const wanted = form.type === 'Laboratory' ? 'Laboratory' : 'Lecture';
-            match = candidates.find(r => r.key.number === key.number && r.room_type === wanted)
-                || candidates.find(r => r.key.number === key.number);
+            match = candidates.find(r => r.key.number === key.number && r.room_type === wanted);
             if (match) return describe(form, building, match, 'suggested');
         }
 
