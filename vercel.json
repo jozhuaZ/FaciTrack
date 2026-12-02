@@ -5,7 +5,7 @@
     "api/index.js": {
       "maxDuration": 60,
       "memory": 1024,
-      "includeFiles": "{views,assets}/**"
+      "includeFiles": "{views/**,assets/**,node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs}"
     }
   },
   "headers": [

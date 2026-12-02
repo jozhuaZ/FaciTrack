@@ -73,7 +73,6 @@
                               { value:'all', label:'All Types' },
                               { value:'login', label:'Login' },
                               { value:'logout', label:'Logout' },
-                              { value:'navigation', label:'Navigation' },
                               { value:'users', label:'User' },
                               { value:'appointments', label:'Appointment' },
                               { value:'workload', label:'Workload' },
@@ -235,10 +234,6 @@
                       badgeTypeClass = 'declined';
                       break;
 
-                  case 'navigation':
-                      badgeTypeClass = 'pending';
-                      break;
-
                   case 'users':
                       badgeTypeClass = 'workload';
                       break;
@@ -293,7 +288,6 @@
               const typeNames = {
                   login: 'Login',
                   logout: 'Logout',
-                  navigation: 'Navigation',
                   users: 'User',
                   appointments: 'Appointment',
                   workload: 'Workload',
@@ -360,7 +354,6 @@
       const typeNames = {
           login: 'Login',
           logout: 'Logout',
-          navigation: 'Navigation',
           users: 'User',
           appointments: 'Appointment',
           workload: 'Workload',

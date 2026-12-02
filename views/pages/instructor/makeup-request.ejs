@@ -122,7 +122,7 @@
               <ul class="mk-doc-list">
                 <% editing.documents.forEach(function (d) { %>
                   <li class="mk-doc">
-                    <span class="mk-doc-kind <%= d.kind %>"><%= d.kind === 'polling' ? 'Polling' : 'Support' %></span>
+                    <span class="mk-doc-kind support">Support</span>
                     <a class="mk-doc-name" href="/instructor/makeup/document/<%= d.id %>"
                        target="_blank" rel="noopener"><%= d.original_name %></a>
                     <span class="mk-doc-size"><%= fileSize(d.size_bytes) %></span>
@@ -135,37 +135,20 @@
               </ul>
             <% } %>
 
-            <div class="mk-upload-grid">
-              <div>
+            <div>
                 <label class="modal-label" for="mkDocs">
-                  Supporting documents (PDF)
-                  <% if (editing) { %><span class="mk-optional">— optional when editing</span><% } %>
+                  Supporting documents <span class="mk-optional">— PDF or spreadsheet<% if (editing) { %>, optional when editing<% } %></span>
                 </label>
                 <label class="mk-file" id="mkDocsBox">
-                  <input type="file" id="mkDocs" name="documents" accept="application/pdf" multiple hidden>
+                  <input type="file" id="mkDocs" name="documents"
+                         accept=".pdf,.xlsx,.xls,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+                         multiple hidden>
                   <span class="mk-file-text" id="mkDocsText">
-                    Click to attach one or more PDFs (max 5, 10 MB each)
+                    Click to attach one or more files (max 6, 10 MB each)
                   </span>
                 </label>
-              </div>
-
-              <div>
-                <label class="modal-label" for="mkPolling">
-                  Polling document <span class="mk-optional">— PDF or spreadsheet, optional</span>
-                </label>
-                <label class="mk-file" id="mkPollingBox">
-                  <input type="file" id="mkPolling" name="polling"
-                         accept=".pdf,.xlsx,.xls,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                         hidden>
-                  <span class="mk-file-text" id="mkPollingText">
-                    <% if (editing && editing.pollingDocument) { %>
-                      Current: <%= editing.pollingDocument.original_name %> — click to replace
-                    <% } else { %>
-                      Click to attach the student poll
-                    <% } %>
-                  </span>
-                </label>
-              </div>
+                <%# Files picked so far; each pick adds to this list rather than replacing it %>
+                <ul class="mk-doc-list mk-picked-list" id="mkDocsPicked" hidden></ul>
             </div>
           </div>
         </div>

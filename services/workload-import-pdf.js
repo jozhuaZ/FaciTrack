@@ -220,10 +220,35 @@ function installCanvasGlobals() {
     if (!globalThis.Path2D) globalThis.Path2D = canvas.Path2D;
 }
 
+/**
+ * Hand pdf.js its worker code up front.
+ *
+ * Under Node, pdf.js runs its "worker" in the same thread, and loads it with
+ * import(GlobalWorkerOptions.workerSrc), a path it only knows at runtime. A
+ * serverless bundler cannot follow that, so on Vercel pdf.worker.mjs was left
+ * out of the function and every PDF failed with "Setting up fake worker
+ * failed" (reported to the instructor as a file that could not be opened).
+ *
+ * Importing it here by a fixed name lets the bundler see it and include it,
+ * and putting it on globalThis.pdfjsWorker is the hook pdf.js checks before
+ * trying to load the file itself.
+ */
+async function installWorker() {
+    if (globalThis.pdfjsWorker && globalThis.pdfjsWorker.WorkerMessageHandler) return;
+    globalThis.pdfjsWorker = await import('pdfjs-dist/legacy/build/pdf.worker.mjs');
+}
+
 async function parseWorkloadPdf(buffer) {
     installCanvasGlobals();
     // pdf.js ships as ESM; the legacy build is the one that runs under Node.
-    const { getDocument, OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    let getDocument, OPS;
+    try {
+        await installWorker();
+        ({ getDocument, OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs'));
+    } catch (err) {
+        console.error('[WorkloadImport] PDF engine failed to load:', err);
+        throw new Error('PDF import is unavailable on this server right now. A .docx workload file will still import.');
+    }
 
     let doc;
     try {
@@ -234,7 +259,13 @@ async function parseWorkloadPdf(buffer) {
             // malicious upload from making the server issue requests.
             isEvalSupported: false,
         }).promise;
-    } catch {
+    } catch (err) {
+        // Logged, because a server-side failure here used to read exactly like
+        // a damaged file, and nobody could tell the two apart.
+        console.error('[WorkloadImport] Could not open PDF:', err && err.message);
+        if (err && err.name === 'PasswordException') {
+            throw new Error('That PDF is password-protected. Remove the password and try again.');
+        }
         throw new Error('That file could not be opened as a PDF.');
     }
 

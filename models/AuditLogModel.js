@@ -16,6 +16,10 @@ const AuditLogModel = {
                     u.first_name, u.last_name, al.role
              FROM audit_logs al
              LEFT JOIN users u ON al.user_id = u.id
+             -- Page visits used to be logged as type 'navigation'. They no
+             -- longer are, and the rows already stored are left out so the
+             -- log shows what people did, not where they looked.
+             WHERE al.type <> 'navigation'
              ORDER BY al.created_at DESC
              LIMIT ? OFFSET ?`,
             [Number(limit) || 100, Number(offset) || 0]
