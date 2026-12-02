@@ -68,6 +68,7 @@
 .calendar-day-dot.cancelled   { background:#dc2626; }
 .calendar-day-dot.declined    { background:#a21caf; }
 .calendar-day-dot.rescheduled { background:#0369a1; }
+.calendar-day-dot.expired     { background:#94a3b8; }
 
 .calendar-legend { display:flex; gap:1.5rem; padding:1rem 1.5rem; border-top:1px solid var(--gray-100); flex-wrap:wrap; }
 .calendar-legend-item { display:flex; align-items:center; gap:.5rem; font-size:.8125rem; color:var(--gray-600); }
@@ -78,8 +79,19 @@
 .calendar-legend-dot.cancelled   { background:#dc2626; }
 .calendar-legend-dot.declined    { background:#a21caf; }
 .calendar-legend-dot.rescheduled { background:#0369a1; }
+.calendar-legend-dot.expired     { background:#94a3b8; }
 .list-container { display:none; }
 .list-container.active { display:block; }
+
+/* One instructor's page: list / calendar toggle, and the picked day's cards */
+.history-view-bar { display:flex; justify-content:flex-end; margin:0 0 1rem; }
+.history-view-bar .view-toggle-group { flex:0 0 auto; }
+.calendar-day.is-empty { cursor:default; }
+.calendar-day.is-empty:hover { background:transparent; border-color:var(--gray-100); }
+.calendar-day.selected { border:2px solid var(--primary-blue); background:rgba(30,136,229,.12); box-shadow:0 0 0 3px rgba(30,136,229,.15); }
+.calendar-day[role="button"]:focus-visible { outline:2px solid var(--primary-blue); outline-offset:2px; }
+.history-day { margin-top:1.25rem; }
+.history-day .history-section-title { margin-bottom:.75rem; }
 
 .empty-state { text-align:center;padding:3rem 2rem; }
 .empty-icon { width:64px;height:64px;background:rgba(10,61,98,.06);border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto 1rem;color:var(--primary-blue); }

@@ -57,6 +57,22 @@
                 ];
             %>
 
+            <%# List or calendar, both of this instructor's bookings only. The
+                search and status filter belong to the list. %>
+            <div class="history-view-bar">
+                <div class="view-toggle-group" role="group" aria-label="View">
+                    <button type="button" class="view-toggle-btn active" id="btnHistoryList" aria-pressed="true">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                        List
+                    </button>
+                    <button type="button" class="view-toggle-btn" id="btnHistoryCalendar" aria-pressed="false">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                        Calendar
+                    </button>
+                </div>
+            </div>
+
+            <div id="historyListView" class="list-container active">
             <div class="card-toolbar">
                 <div class="toolbar-group">
                     <span class="toolbar-label">Search</span>
@@ -96,6 +112,48 @@
                 <% }); %>
             </div>
             <% } %>
+            </div>
+
+            <!-- Calendar of this instructor's bookings -->
+            <div id="historyCalendarView" class="calendar-container">
+                <div class="calendar-wrapper">
+                    <div class="calendar-header">
+                        <h3 class="calendar-title" id="calendarMonthYear">—</h3>
+                        <div class="calendar-nav">
+                            <button type="button" class="calendar-nav-btn" id="btnPrevMonth" aria-label="Previous month">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+                            </button>
+                            <button type="button" class="calendar-nav-btn" id="btnNextMonth" aria-label="Next month">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="calendar-grid" id="calendarGrid">
+                        <div class="calendar-day-header">Sun</div>
+                        <div class="calendar-day-header">Mon</div>
+                        <div class="calendar-day-header">Tue</div>
+                        <div class="calendar-day-header">Wed</div>
+                        <div class="calendar-day-header">Thu</div>
+                        <div class="calendar-day-header">Fri</div>
+                        <div class="calendar-day-header">Sat</div>
+                    </div>
+                    <div class="calendar-legend">
+                        <div class="calendar-legend-item"><div class="calendar-legend-dot pending"></div> Pending</div>
+                        <div class="calendar-legend-item"><div class="calendar-legend-dot confirmed"></div> Confirmed</div>
+                        <div class="calendar-legend-item"><div class="calendar-legend-dot completed"></div> Completed</div>
+                        <div class="calendar-legend-item"><div class="calendar-legend-dot rescheduled"></div> Rescheduled</div>
+                        <div class="calendar-legend-item"><div class="calendar-legend-dot declined"></div> Declined</div>
+                        <div class="calendar-legend-item"><div class="calendar-legend-dot cancelled"></div> Cancelled</div>
+                        <div class="calendar-legend-item"><div class="calendar-legend-dot expired"></div> Expired</div>
+                    </div>
+                </div>
+
+                <%# The picked day's bookings, as the same cards the list shows %>
+                <div class="history-day" id="historyDay">
+                    <p class="history-section-title" id="historyDayTitle">Pick a highlighted day to see its appointments</p>
+                    <div id="historyDayCards"></div>
+                </div>
+            </div>
 
         </div>
     </main>
@@ -122,6 +180,11 @@
 <%- include('../../partials/script') %>
 <script>
   window.STUDENT_OPEN_APT = <%- JSON.stringify(openApt) %>;
+  // Only what the calendar needs; the cards themselves are already on the page.
+  // No free text (topics, notes) goes into this script tag.
+  window.STUDENT_HISTORY_APTS = <%- JSON.stringify(appointments.map(a => ({
+      id: a.id, date: String(a.date).slice(0, 10), status: a.status, slot: a.slot,
+  }))).replace(/</g, '\\u003c') %>;
 </script>
 <script src="/js/card-filter.js?v=<%= assetVersion %>"></script>
 <script src="/js/student-appointment-history.js?v=<%= assetVersion %>"></script>
