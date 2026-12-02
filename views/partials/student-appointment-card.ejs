@@ -19,18 +19,20 @@
             <%= apt.status.charAt(0).toUpperCase() + apt.status.slice(1) %>
         </span>
     </div>
-    <% if (apt.status === 'rescheduled' && apt.rescheduledInfo) { %>
-    <div class="apt-list-row">
-        <div class="apt-list-icon">
-            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
-        </div>
-        <div>
-            <p class="apt-list-label">Rescheduled To</p>
-            <p class="apt-list-value"><%= apt.rescheduledInfo.date %> · <%= apt.rescheduledInfo.slot %></p>
-        </div>
-    </div>
-    <% } %>
     <div class="apt-list-body">
+        <%# Inside the body like every other row, so it gets the same padding;
+            sitting above it, the row ran into the card's edge. %>
+        <% if (apt.status === 'rescheduled' && apt.rescheduledInfo) { %>
+        <div class="apt-list-row">
+            <div class="apt-list-icon" style="background:rgba(3,105,161,.08);color:#0369a1;">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+            </div>
+            <div>
+                <p class="apt-list-label">Rescheduled To</p>
+                <p class="apt-list-value"><%= new Date(String(apt.rescheduledInfo.date).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }) %> · <%= apt.rescheduledInfo.slot %></p>
+            </div>
+        </div>
+        <% } %>
         <% if (apt.rescheduledFromId && apt.rescheduledFromInfo) { %>
         <div class="apt-list-row">
             <div class="apt-list-icon" style="background:rgba(3,105,161,.08);color:#0369a1;">
