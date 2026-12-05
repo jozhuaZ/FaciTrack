@@ -1040,7 +1040,13 @@ function editWindow(id) {
 async function deleteWindow(id) {
   const w = windows.find(x => x.id === id);
   if (!w) return;
-  if (!confirm('Delete the ' + w.timeStart + ' – ' + w.timeEnd + ' consultation window?')) return;
+  const ok = await ConfirmDialog.ask({
+    title: 'Delete this window?',
+    message: 'The ' + w.timeStart + ' – ' + w.timeEnd + ' consultation window will be removed. Students will no longer be able to book it.',
+    confirmText: 'Delete window',
+    danger: true,
+  });
+  if (!ok) return;
   try {
     const res = await fetch('/instructor/schedule/windows/' + id, { method: 'DELETE' });
     const data = await res.json().catch(() => ({}));
@@ -1109,8 +1115,6 @@ function groupSlotsForDate(dateKey) {
 }
 
 async function deleteSlotGroup(dateKey, timeStart, timeEnd) {
-    if (!confirm('Delete all slots for ' + timeStart + ' – ' + timeEnd + ' on ' + dateKey + '?')) return;
-
     const groupSlots = slots.filter(s =>
         s.date === dateKey &&
         toMins(s.timeStart) >= toMins(timeStart) &&
@@ -1122,6 +1126,16 @@ async function deleteSlotGroup(dateKey, timeStart, timeEnd) {
         showToast('error', 'Cannot Delete', 'All slots in this block are booked.');
         return;
     }
+
+    const ok = await ConfirmDialog.ask({
+        title: groupSlots.length === 1 ? 'Delete this slot?' : 'Delete these slots?',
+        message: groupSlots.length === 1
+            ? 'The ' + timeStart + ' – ' + timeEnd + ' slot on ' + dateKey + ' will be removed.'
+            : 'All ' + groupSlots.length + ' slots in the ' + timeStart + ' – ' + timeEnd + ' block on ' + dateKey + ' will be removed.',
+        confirmText: 'Delete',
+        danger: true,
+    });
+    if (!ok) return;
 
     // Delete each sub-slot
     for (const slot of groupSlots) {
@@ -1136,8 +1150,6 @@ async function deleteSlotGroup(dateKey, timeStart, timeEnd) {
 }
 
 async function deleteSlotGroupByIds(ids) {
-    if (!confirm('Delete these ' + ids.length + ' slot(s)?')) return;
-
     const deletable = ids.filter(id => {
         const s = slots.find(x => x.id === id);
         return s && !s.isBooked;
@@ -1147,6 +1159,16 @@ async function deleteSlotGroupByIds(ids) {
         showToast('error', 'Cannot Delete', 'All slots in this block are booked.');
         return;
     }
+
+    const ok = await ConfirmDialog.ask({
+        title: deletable.length === 1 ? 'Delete this slot?' : 'Delete these slots?',
+        message: deletable.length === 1
+            ? 'It will be removed from this block.'
+            : 'These ' + deletable.length + ' slots will be removed from this block.',
+        confirmText: 'Delete',
+        danger: true,
+    });
+    if (!ok) return;
 
     let deletedCount = 0;
     let closedCount = 0;
@@ -1288,7 +1310,13 @@ function toggleSlotStatus(idx){
 
 /* -- Delete slot -- */
 async function deleteSlot(slotId) {
-  if (!confirm('Delete this slot?')) return;
+  const ok = await ConfirmDialog.ask({
+    title: 'Delete this slot?',
+    message: 'Students will no longer be able to book it.',
+    confirmText: 'Delete slot',
+    danger: true,
+  });
+  if (!ok) return;
 
   const res  = await fetch(`/instructor/schedule/${slotId}`, { method: 'DELETE' });
   const data = await res.json();
