@@ -5,6 +5,13 @@
 .view-toggle{display:flex;gap:.375rem;background:var(--gray-100);border-radius:var(--radius-md);padding:3px}
 .view-btn{padding:.375rem .875rem;border:none;border-radius:calc(var(--radius-md) - 2px);font-size:.8125rem;font-weight:600;cursor:pointer;font-family:var(--font-body);color:var(--gray-600);background:transparent;transition:all .18s;display:flex;align-items:center;gap:.375rem}
 .view-btn.active{background:#fff;color:var(--primary-blue);box-shadow:0 1px 4px rgba(0,0,0,.1)}
+/* Controls row under the title: view choices left, search / filter / full screen right */
+.fac-toolbar{display:flex;align-items:center;justify-content:space-between;gap:.75rem 1.25rem;flex-wrap:wrap;margin:.85rem 0 1.25rem;animation:fadeInUp .5s ease-out}
+.fac-toolbar-left,.fac-toolbar-right{display:flex;align-items:center;gap:.75rem 1rem;flex-wrap:wrap}
+/* The right group takes the space left over and the search box gives way
+   first, so both groups share one row down to laptop widths */
+.fac-toolbar-right{gap:.5rem;margin-left:auto;flex:1 1 400px;justify-content:flex-end;min-width:0;flex-wrap:nowrap}
+.fac-toolbar-right #facSearch{flex:1 1 140px;max-width:240px;min-width:120px}
 /* "Show" (faculty / rooms) and "Layout" (cards / table), each with its label */
 .view-choice{display:flex;align-items:center;gap:.45rem}
 .view-choice-label{font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--gray-500);white-space:nowrap}
@@ -381,7 +388,12 @@
   .fs-legend-item{font-size:.875rem}
 }
 @media (max-width:580px){
-  .page-header .header-actions{width:100%;flex-wrap:wrap;gap:.5rem}
+  /* Everything stacks: Show, Layout, then search, filter and full screen */
+  .fac-toolbar-left,.fac-toolbar-right{flex:1 1 100%;gap:.5rem}
+  .fac-toolbar-right{flex-wrap:wrap}
+  .fac-toolbar-right #facSearch{width:auto;flex:1 1 100%;max-width:none}
+  .fac-toolbar-right #filterStatus{flex:1}
+  .fac-toolbar-right .btn-header-action{flex:1;justify-content:center}
   /* Show and Layout each take a full row, label then buttons */
   .view-choice{flex:1 1 100%}
   .view-choice-label{min-width:3.6rem}
@@ -419,11 +431,16 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">Faculty</h1>
-          <p class="page-subtitle"><%= dean.department %> — <%= faculty.length %> instructor<%= faculty.length === 1 ? '' : 's' %></p>
+          <p class="page-subtitle"><%= dean.department %></p>
         </div>
-        <div class="header-actions">
-          <%# Two separate choices: what to look at (faculty or rooms), and how
-              to lay it out (cards or table). Each works with either of the other. %>
+      </div>
+
+      <%# The page's controls, in one row under the title: how to view the page
+          on the left (Show, Layout), what to narrow it to and Full Screen on the
+          right. Show and Layout are separate choices: what to look at (faculty
+          or rooms), and how to lay it out (cards or table). %>
+      <div class="fac-toolbar">
+        <div class="fac-toolbar-left">
           <div class="view-choice">
             <span class="view-choice-label" id="showLabel">Show</span>
             <div class="view-toggle" role="group" aria-labelledby="showLabel">
@@ -450,6 +467,8 @@
               </button>
             </div>
           </div>
+        </div>
+        <div class="fac-toolbar-right">
           <input type="search" id="facSearch" placeholder="Search faculty..." style="padding:.45rem .875rem;border:1.5px solid var(--gray-200);border-radius:var(--radius-md);font-size:.8125rem;font-family:var(--font-body);background:#fff;color:var(--gray-800);outline:none;min-width:0">
           <select id="filterStatus" style="padding:.45rem .875rem;border:1.5px solid var(--gray-200);border-radius:var(--radius-md);font-size:.8125rem;font-family:var(--font-body);background:#fff;color:var(--gray-800);outline:none;cursor:pointer">
             <option value="all">All Faculty</option>
