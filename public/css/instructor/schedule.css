@@ -473,6 +473,17 @@
 }
 .slot-conflict-warn.show { display: flex; align-items: center; gap: .5rem; }
 
+/* The day's workload, small and grey: in the day panel and the Add modal */
+.wl-strip { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .35rem; margin: 0 0 .75rem; font-size: .7rem; color: #6b7280; }
+.wl-label { font-size: .62rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #9ca3af; margin-right: .15rem; }
+.wl-none { color: #9ca3af; }
+.wl-chip { display: inline-flex; align-items: center; gap: .3rem; padding: .14rem .45rem; border-radius: 6px; background: #f3f4f6; border: 1px solid #e5e7eb; color: #4b5563; font-weight: 600; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.wl-chip .wl-time { font-weight: 500; color: #6b7280; font-variant-numeric: tabular-nums; }
+.wl-chip.nonclass { background: #eef2ff; border-color: #e0e7ff; color: #4338ca; }
+.wl-chip.makeup { background: #ecfdf5; border-color: #d1fae5; color: #047857; }
+.wl-chip.clash { background: #fef3c7; border-color: #f59e0b; color: #92400e; }
+.wl-chip.clash .wl-time { color: #92400e; }
+
 /* "+ Add Slot/s" box inside each day card */
 .w-add-btn {
     display: flex;

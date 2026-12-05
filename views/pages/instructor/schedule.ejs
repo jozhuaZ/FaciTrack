@@ -94,6 +94,8 @@
       <p class="slot-split-preview" id="windowModeNote" style="display:none;margin:0 0 1rem;">
         Students enter how long they need and get the earliest free time in this window.
       </p>
+      <%# The chosen day's workload, filled in by validateTimeSelection() %>
+      <div id="slotWorkload"></div>
       <div class="slot-conflict-warn" id="slotConflictWarn">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
         <span id="slotConflictText">This time overlaps an existing slot on the same day.</span>
@@ -193,6 +195,9 @@ let slots = <%- JSON.stringify(consultationSlots || []) %>;
 const FLEX_MODE   = <%- JSON.stringify(Boolean(flexibleMode)) %>;
 const FLEX_LIMITS = <%- JSON.stringify(flexLimits) %>;
 let windows = <%- JSON.stringify(consultationWindows || []) %>;
+// The weekly workload: { day, start, end (minutes), label, kind }. Labels are
+// typed by the instructor, so '<' is escaped to keep them inside this script.
+const WORKLOAD = <%- JSON.stringify(typeof workloadBlocks !== 'undefined' ? workloadBlocks : []).replace(/</g, '\\u003c') %>;
 const DAYS      = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const DOW_SHORT = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const MONTHS    = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -447,11 +452,33 @@ function validateTimeSelection() {
   if (modalKind() === 'window') updateWindowPreview(cap);
   else updateSplitPreview(cap);
 
+  // The day's workload, and whether the picked time runs into it. The server
+  // refuses that overlap anyway; saying so here saves a round trip.
+  const date = timePickerState.selectedDate ? new Date(timePickerState.selectedDate) : null;
+  const dayName = document.getElementById('slotDay').value || (date ? DAYS[date.getDay()] : '');
+  const clash = dayName
+    ? workloadOverlap(dayName, getTimeInMinutes('start'), getTimeInMinutes('end'))
+    : null;
+  const holder = document.getElementById('slotWorkload');
+  if (holder) {
+    holder.innerHTML = '';
+    if (dayName) holder.appendChild(workloadStrip(dayName, clash));
+  }
+  const warn = document.getElementById('slotConflictWarn');
+  if (clash) {
+    document.getElementById('slotConflictText').textContent =
+      'This time overlaps your workload: ' + clash.label + ', ' + workloadRange(clash) +
+      '. Pick a time outside it.';
+    warn.classList.add('show');
+  } else {
+    warn.classList.remove('show');
+  }
+
   if (saveBtn) {
-    saveBtn.disabled = false;
-    saveBtn.style.opacity = '1';
-    saveBtn.style.cursor = 'pointer';
-    saveBtn.title = 'Click to save this slot';
+    saveBtn.disabled = Boolean(clash);
+    saveBtn.style.opacity = clash ? '.55' : '1';
+    saveBtn.style.cursor = clash ? 'not-allowed' : 'pointer';
+    saveBtn.title = clash ? 'This time overlaps your workload' : 'Click to save this slot';
   }
 }
 
@@ -748,6 +775,37 @@ function renderWeekStrip(){
 let activePanelDay  = null;
 let activePanelDate = null;
 
+/* -- Workload beside the slots --
+   The weekly timetable for a day, shown small and grey under the day panel's
+   title and in the Add modal, so free time can be read here instead of on the
+   Workload page. A consultation may not overlap any of it. */
+function workloadFor(dayName) {
+  return WORKLOAD.filter(b => b.day === dayName).sort((a, b) => a.start - b.start);
+}
+function workloadOverlap(dayName, start, end) {
+  return workloadFor(dayName).find(b => start < b.end && b.start < end) || null;
+}
+function workloadRange(b) {
+  return formatTimeValue(b.start) + '–' + formatTimeValue(b.end);
+}
+/** One muted line: "Workload  [7:00–8:30 AM ITEC 321] [1:00–3:00 PM Research]" */
+function workloadStrip(dayName, highlight) {
+  const el = document.createElement('div');
+  el.className = 'wl-strip';
+  const list = workloadFor(dayName);
+  const label = '<span class="wl-label">Workload</span>';
+  if (!list.length) {
+    el.innerHTML = label + '<span class="wl-none">No classes on ' + esc(dayName) + '</span>';
+    return el;
+  }
+  el.innerHTML = label + list.map(b =>
+    '<span class="wl-chip ' + b.kind + (highlight === b ? ' clash' : '') + '" title="' +
+      esc(b.label) + ', ' + esc(workloadRange(b)) + '">' +
+      '<span class="wl-time">' + esc(workloadRange(b)) + '</span> ' + esc(b.label) +
+    '</span>').join('');
+  return el;
+}
+
 function showDayPanel(dayName, date){
   activePanelDay  = dayName;
   activePanelDate = date;
@@ -778,6 +836,9 @@ function refreshDayPanel() {
         body.innerHTML = '<div class="dsp-blocked-banner"><strong>This day is blocked.</strong> Students cannot book consultations on this date.</div>';
         return;
     }
+
+    // The day's classes first, so the free time is visible before adding
+    body.appendChild(workloadStrip(activePanelDay));
 
     const groups = groupSlotsForDate(dateKey);
     const dayWindows = windows.filter(w => w.date === dateKey);
@@ -978,7 +1039,7 @@ function editWindow(id) {
   document.getElementById('slotModal').dataset.date = date.getTime();
   document.getElementById('slotConflictWarn').classList.remove('show');
   initializeTimePicker(w.day, date, w);
-  document.getElementById('slotModal').classList.add('show');
+  document.getElementById('slotModal').classList.add('show'); validateTimeSelection(); // fills in the day's workload
 }
 
 async function deleteWindow(id) {
@@ -1216,7 +1277,7 @@ function editSlot(idx){
   else delete document.getElementById('slotModal').dataset.date;
   document.getElementById('slotConflictWarn').classList.remove('show');
   initializeTimePicker(slot.day, slotDate, slot);
-  document.getElementById('slotModal').classList.add('show');
+  document.getElementById('slotModal').classList.add('show'); validateTimeSelection(); // fills in the day's workload
 }
 
 /* -- Toggle status -- */
@@ -1267,7 +1328,7 @@ function openAddModal(day, date){
   else delete document.getElementById('slotModal').dataset.date;
   document.getElementById('slotMaxCapacity').value='3';
   initializeTimePicker(day, date, null);
-  document.getElementById('slotModal').classList.add('show');
+  document.getElementById('slotModal').classList.add('show'); validateTimeSelection(); // fills in the day's workload
 }
 
 /* -- Repeat weeks field -- */

@@ -1,6 +1,7 @@
 const pool = require('../configs/db');
 const ConsultationModel = require('../models/ConsultationModel');
 const ConsultationWindowModel = require('../models/ConsultationWindowModel');
+const WorkloadModel = require('../models/WorkloadModel');
 const appSettings = require('../services/app-settings');
 const AppointmentModel = require('../models/AppointmentModel');
 const UserModel = require('../models/UserModel');
@@ -118,13 +119,33 @@ const InstructorController = {
 
             const instructor = buildInstructorUser(req.session);
 
-            const [grouped, consultationWindows, flexibleMode] = await Promise.all([
+            const [grouped, consultationWindows, flexibleMode, workloadRows] = await Promise.all([
                 ConsultationModel.getSlotsByInstructorGrouped(instructorId),
                 // Windows already published are shown and managed whichever way
                 // the admin switch is set; the switch only decides what Add creates.
                 ConsultationWindowModel.getWindowsForInstructor(instructorId),
                 appSettings.get('flexible_scheduling_enabled'),
+                // The weekly timetable, shown beside the slots so the instructor
+                // can see their free time here. A consultation may not overlap
+                // any of it (WorkloadModel.findConflict), so every block counts.
+                WorkloadModel.getBlocksByInstructor(instructorId).catch(err => {
+                    console.error('[InstructorController.renderConsultationPage] workload:', err.message);
+                    return [];
+                }),
             ]);
+
+            // Minutes from midnight; workload stores half-hour slot indices
+            const workloadBlocks = workloadRows.map(b => {
+                const nonClass = WorkloadModel.ACTIVITY_TYPES.includes(b.class_type);
+                return {
+                    day: b.day_of_week,
+                    start: b.start_slot * 30,
+                    end: b.end_slot * 30,
+                    // A class is known by its code; a non-class block by its name
+                    label: nonClass ? (b.subject_name || 'Non-Class') : b.subject_code,
+                    kind: nonClass ? 'nonclass' : (b.class_type === 'Make Up Class' ? 'makeup' : 'class'),
+                };
+            });
 
             const consultationSlots = [];
             grouped.forEach(group => {
@@ -154,6 +175,7 @@ const InstructorController = {
                 consultationWindows,
                 flexibleMode: Boolean(flexibleMode),
                 flexLimits: ConsultationWindowModel.FLEX,
+                workloadBlocks,
             });
         } catch (err) {
             console.error('[InstructorController.renderConsultationPage]', err);
