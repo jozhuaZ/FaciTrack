@@ -788,7 +788,7 @@ function workloadStrip(dayName, highlight) {
   const el = document.createElement('div');
   el.className = 'wl-strip';
   const list = workloadFor(dayName);
-  const label = '<span class="wl-label" style="padding-left: 5px;">Workload</span>';
+  const label = '<span class="wl-label" style="padding-left: 10px;">Workload</span>';
   if (!list.length) {
     el.innerHTML = label + '<span class="wl-none">No classes on ' + esc(dayName) + '</span>';
     return el;
