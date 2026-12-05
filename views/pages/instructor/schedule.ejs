@@ -87,13 +87,10 @@
       <input type="hidden" id="slotDay">
       <input type="hidden" id="slotEditIdx" value="-1">
       <%# 'slot' = fixed, equal sessions (the original); 'window' = flexible
-          scheduling, where students type how long they need. Which one Add opens
+          scheduling, where a session duration is defined. Which one Add opens
           follows the admin switch; editing follows what is being edited. %>
       <input type="hidden" id="slotKind" value="slot">
       <input type="hidden" id="slotEditWindowId" value="">
-      <p class="slot-split-preview" id="windowModeNote" style="display:none;margin:0 0 1rem;">
-        Students enter how long they need and get the earliest free time in this window.
-      </p>
       <%# The chosen day's workload, filled in by validateTimeSelection() %>
       <div id="slotWorkload"></div>
       <div class="slot-conflict-warn" id="slotConflictWarn">
@@ -365,9 +362,9 @@ function formatMinutes(total) {
 }
 
 /**
- * "3 students · 20 minutes each" under the stepper. Same arithmetic as the
+ * "3 sessions · 20 minutes each" under the stepper. Same arithmetic as the
  * server's generateSubSlots: an equal whole-minute share each, with any
- * leftover minutes going to the last student.
+ * leftover minutes going to the last session.
  */
 function updateSplitPreview(cap) {
   const el = document.getElementById('slotSplitPreview');
@@ -384,7 +381,7 @@ function updateSplitPreview(cap) {
 
   const share = Math.floor(total / cap);
   const last  = total - share * (cap - 1);
-  const who   = cap === 1 ? '1 student' : cap + ' students';
+  const who   = cap === 1 ? '1 session' : cap + ' sessions';
 
   if (share < 1) {
     el.classList.add('warn');
@@ -393,8 +390,8 @@ function updateSplitPreview(cap) {
   }
 
   let text = formatMinutes(total) + ' · ' + who + ' → ';
-  text += cap === 1 ? 'the whole ' + formatMinutes(total) + ' for one student'
-                    : formatMinutes(share) + ' per student';
+  text += cap === 1 ? 'the whole ' + formatMinutes(total) + ' for one session'
+                    : formatMinutes(share) + ' per session';
   if (cap > 1 && last !== share) text += ' (the last gets ' + formatMinutes(last) + ')';
   el.textContent = text;
   // Under 10 minutes each is rarely enough for a consultation
@@ -421,7 +418,7 @@ function setModalKind(kind) {
 }
 
 /**
- * "2 hours · up to 4 sessions · students enter how long they need" — and a warning
+ * "2 hours · up to 4 sessions" — and a warning
  * in the same words the server refuses with (ConsultationWindowModel
  * validateWindowShape), so Save is never a surprise.
  */
@@ -436,8 +433,7 @@ function updateWindowPreview(cap) {
     el.textContent = 'Pick an end time after the start time.';
     return;
   }
-  el.textContent = formatMinutes(total) + ' · up to ' + (cap === 1 ? '1 session' : cap + ' sessions') +
-    ' · students enter how long they need';
+  el.textContent = formatMinutes(total) + ' · up to ' + (cap === 1 ? '1 session' : cap + ' sessions');
 }
 
 function validateTimeSelection() {
@@ -793,7 +789,7 @@ function workloadStrip(dayName, highlight) {
   const el = document.createElement('div');
   el.className = 'wl-strip';
   const list = workloadFor(dayName);
-  const label = '<span class="wl-label">Workload</span>';
+  const label = '<span class="wl-label" style="padding-left: 5px;">Workload</span>';
   if (!list.length) {
     el.innerHTML = label + '<span class="wl-none">No classes on ' + esc(dayName) + '</span>';
     return el;
