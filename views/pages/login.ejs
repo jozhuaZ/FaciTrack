@@ -143,14 +143,12 @@
             class="form-input <%= (error && error !== 'Please enter your password.') ? 'input-error' : '' %>"
             placeholder="Enter your email"
             <%= enteredEmail ? '' : 'autofocus' %>>
-          <!-- Client-side empty validation -->
-          <span class="field-error" id="emailError">Email is required.</span>
-          <!-- Server-side error -->
-          <% if (error && error !== 'Please enter your password.') { %>
-            <span class="field-error visible"><%= error %></span>
-          <% } else { %>
-            <span class="field-error" aria-hidden="true"></span>
-          <% } %>
+          <%# One slot per field, not two: the client-side "required" text and
+              the server-side message share it. Two spans meant two reserved
+              lines under every input, which is most of the gap between them. %>
+          <% const emailErrorText = (error && error !== 'Please enter your password.') ? error : ''; %>
+          <span class="field-error <%= emailErrorText ? 'visible' : '' %>" id="emailError"
+                data-required="Email is required."><%= emailErrorText %></span>
         </div>
 
         <!-- Password field -->
@@ -163,14 +161,9 @@
             class="form-input <%= (error === 'Please enter your password.') ? 'input-error' : '' %>"
             placeholder="Enter your password"
             <%= enteredEmail ? 'autofocus' : '' %>>
-          <!-- Client-side empty validation -->
-          <span class="field-error" id="passwordError">Password is required.</span>
-          <!-- Server-side error -->
-          <% if (error === 'Please enter your password.') { %>
-            <span class="field-error visible"><%= error %></span>
-          <% } else { %>
-            <span class="field-error" aria-hidden="true"></span>
-          <% } %>
+          <% const passwordErrorText = (error === 'Please enter your password.') ? error : ''; %>
+          <span class="field-error <%= passwordErrorText ? 'visible' : '' %>" id="passwordError"
+                data-required="Password is required."><%= passwordErrorText %></span>
         </div>
 
         <button type="submit" class="btn-login">
@@ -185,27 +178,40 @@
       </form>
 
       <script>
+        var emailErr = document.getElementById('emailError');
+        var passErr  = document.getElementById('passwordError');
+
+        // The slot is shared by the client-side and server-side messages, so
+        // showing one means writing it and clearing means emptying it. A
+        // hidden span left holding text would pop back on the next submit.
+        function showFieldError(el, message) {
+          el.textContent = message;
+          el.classList.add('visible');
+        }
+        function clearFieldError(el) {
+          el.textContent = '';
+          el.classList.remove('visible');
+        }
+
         document.getElementById('loginForm').addEventListener('submit', function(e) {
           var email    = document.getElementById('email');
           var password = document.getElementById('password');
-          var emailErr = document.getElementById('emailError');
-          var passErr  = document.getElementById('passwordError');
           var valid    = true;
 
           // Reset
-          emailErr.classList.remove('visible');
-          passErr.classList.remove('visible');
+          clearFieldError(emailErr);
+          clearFieldError(passErr);
           email.classList.remove('input-error');
           password.classList.remove('input-error');
 
           if (!email.value.trim()) {
-            emailErr.classList.add('visible');
+            showFieldError(emailErr, emailErr.dataset.required);
             email.classList.add('input-error');
             valid = false;
           }
 
           if (!password.value.trim()) {
-            passErr.classList.add('visible');
+            showFieldError(passErr, passErr.dataset.required);
             password.classList.add('input-error');
             valid = false;
           }
@@ -215,11 +221,11 @@
 
         // Clear error as user types
         document.getElementById('email').addEventListener('input', function() {
-          document.getElementById('emailError').classList.remove('visible');
+          clearFieldError(emailErr);
           this.classList.remove('input-error');
         });
         document.getElementById('password').addEventListener('input', function() {
-          document.getElementById('passwordError').classList.remove('visible');
+          clearFieldError(passErr);
           this.classList.remove('input-error');
         });
       </script>
