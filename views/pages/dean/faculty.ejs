@@ -5,6 +5,15 @@
 .view-toggle{display:flex;gap:.375rem;background:var(--gray-100);border-radius:var(--radius-md);padding:3px}
 .view-btn{padding:.375rem .875rem;border:none;border-radius:calc(var(--radius-md) - 2px);font-size:.8125rem;font-weight:600;cursor:pointer;font-family:var(--font-body);color:var(--gray-600);background:transparent;transition:all .18s;display:flex;align-items:center;gap:.375rem}
 .view-btn.active{background:#fff;color:var(--primary-blue);box-shadow:0 1px 4px rgba(0,0,0,.1)}
+/* "Show" (faculty / rooms) and "Layout" (cards / table), each with its label */
+.view-choice{display:flex;align-items:center;gap:.45rem}
+.view-choice-label{font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--gray-500);white-space:nowrap}
+.room-tbl-btn{padding:.3rem .7rem;border:1.5px solid var(--gray-200);border-radius:var(--radius-md);background:#fff;font-size:.75rem;font-weight:600;color:var(--gray-700);cursor:pointer;font-family:var(--font-body)}
+.room-tbl-btn:hover{border-color:var(--primary-blue);color:var(--primary-blue)}
+.room-tbl-btn.on{background:var(--primary-blue);border-color:var(--primary-blue);color:#fff}
+#roomTable tr.selected td{background:rgba(30,136,229,.06)}
+.room-tbl-people{font-size:.8rem;color:var(--gray-700);line-height:1.4}
+.room-tbl-people.none{color:var(--gray-400)}
 /* ── Card grid ── */
 .mon-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:1rem}
 .fac-card{background:#fff;border:1.5px solid var(--gray-200);border-radius:14px;padding:1.1rem 1.25rem;display:flex;align-items:center;gap:.875rem;box-shadow:0 2px 8px rgba(0,0,0,.04);transition:all .2s;cursor:pointer}
@@ -373,6 +382,9 @@
 }
 @media (max-width:580px){
   .page-header .header-actions{width:100%;flex-wrap:wrap;gap:.5rem}
+  /* Show and Layout each take a full row, label then buttons */
+  .view-choice{flex:1 1 100%}
+  .view-choice-label{min-width:3.6rem}
   .view-toggle{flex:1}
   .view-btn{flex:1;justify-content:center}
   .mon-grid{grid-template-columns:1fr}
@@ -410,19 +422,33 @@
           <p class="page-subtitle"><%= dean.department %> — <%= faculty.length %> instructor<%= faculty.length === 1 ? '' : 's' %></p>
         </div>
         <div class="header-actions">
-          <div class="view-toggle" id="viewToggle">
-            <button class="view-btn active" data-view="cards" id="btnCards">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-              Cards
-            </button>
-            <button class="view-btn" data-view="table" id="btnTable">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-              Table
-            </button>
-            <button class="view-btn" data-view="rooms" id="btnRooms">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-              Rooms
-            </button>
+          <%# Two separate choices: what to look at (faculty or rooms), and how
+              to lay it out (cards or table). Each works with either of the other. %>
+          <div class="view-choice">
+            <span class="view-choice-label" id="showLabel">Show</span>
+            <div class="view-toggle" role="group" aria-labelledby="showLabel">
+              <button type="button" class="view-btn active" id="btnFaculty" aria-pressed="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                Faculty
+              </button>
+              <button type="button" class="view-btn" id="btnRooms" aria-pressed="false">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+                Rooms
+              </button>
+            </div>
+          </div>
+          <div class="view-choice">
+            <span class="view-choice-label" id="layoutLabel">Layout</span>
+            <div class="view-toggle" role="group" aria-labelledby="layoutLabel">
+              <button type="button" class="view-btn active" id="btnCards" aria-pressed="true" title="Cards">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                Cards
+              </button>
+              <button type="button" class="view-btn" id="btnTable" aria-pressed="false" title="Table">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                Table
+              </button>
+            </div>
           </div>
           <input type="search" id="facSearch" placeholder="Search faculty..." style="padding:.45rem .875rem;border:1.5px solid var(--gray-200);border-radius:var(--radius-md);font-size:.8125rem;font-family:var(--font-body);background:#fff;color:var(--gray-800);outline:none;min-width:0">
           <select id="filterStatus" style="padding:.45rem .875rem;border:1.5px solid var(--gray-200);border-radius:var(--radius-md);font-size:.8125rem;font-family:var(--font-body);background:#fff;color:var(--gray-800);outline:none;cursor:pointer">
@@ -585,6 +611,28 @@
         </div>
 
         <div class="mon-grid" id="roomGrid"></div>
+
+        <%# The same rooms as a table, when Layout is Table %>
+        <div id="roomTableWrap" class="content-card" style="display:none">
+          <div class="card-header">
+            <h3 class="card-title">Rooms</h3>
+          </div>
+          <div class="card-body" style="padding:0">
+            <table class="data-table" id="roomTable">
+              <thead>
+                <tr>
+                  <th>Room</th>
+                  <th>Type</th>
+                  <th>Currently Inside</th>
+                  <th>Assigned</th>
+                  <th>Scanner</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="roomTbody"></tbody>
+            </table>
+          </div>
+        </div>
         <p class="fs-no-results" id="roomNoResults" style="display:none">No room of this type in <%= dean.department %>.</p>
 
         <% if (!rooms.length) { %>
@@ -927,6 +975,13 @@
     grid.innerHTML = '';
     document.getElementById('roomNoResults').style.display = list.length ? 'none' : 'block';
 
+    // Layout: the same rooms as cards or as a table
+    var asTable = typeof viewState !== 'undefined' && viewState.layout === 'table';
+    var tableWrap = document.getElementById('roomTableWrap');
+    grid.style.display = asTable ? 'none' : '';
+    if (tableWrap) tableWrap.style.display = asTable && list.length ? '' : 'none';
+    if (asTable) { renderRoomTable(list); return; }
+
     list.forEach(function(r){
       var inside = occupantsOf(r);
       var assigned = assignedTo(r);
@@ -988,6 +1043,38 @@
     });
   }
 
+  /** Rooms as table rows: who is inside, who is assigned, and the Monitor pick. */
+  function renderRoomTable(list){
+    var tbody = document.getElementById('roomTbody');
+    if (!tbody) return;
+    tbody.innerHTML = '';
+    var names = function(people){
+      return people.map(function(f){ return esc(f.name); }).join(', ');
+    };
+    list.forEach(function(r){
+      var inside = occupantsOf(r);
+      var assigned = assignedTo(r);
+      var monitoring = String(selectedRoomId) === String(r.id);
+      var tr = document.createElement('tr');
+      if (monitoring) tr.className = 'selected';
+      tr.innerHTML =
+        '<td><strong>' + esc(r.room_number) + '</strong>' +
+          (r.capacity ? '<div class="room-tbl-people none">Capacity ' + esc(r.capacity) + '</div>' : '') + '</td>' +
+        '<td><span class="room-type-pill ' + (ROOM_TYPE_CLASS[r.room_type] || '') + '">' + esc(r.room_type) + '</span></td>' +
+        '<td><span class="room-tbl-people' + (inside.length ? '' : ' none') + '">' +
+          (inside.length ? names(inside) : 'No one detected') + '</span></td>' +
+        '<td><span class="room-tbl-people' + (assigned.length ? '' : ' none') + '">' +
+          (assigned.length ? names(assigned) : '—') + '</span></td>' +
+        '<td><span class="room-ble ' + (r.is_ble_scanner_installed ? 'on' : 'off') + '">' +
+          '<span class="room-ble-dot"></span>' + (r.is_ble_scanner_installed ? 'Installed' : 'None') + '</span></td>' +
+        '<td><button type="button" class="room-tbl-btn' + (monitoring ? ' on' : '') + '">' +
+          (monitoring ? 'Monitoring' : 'Monitor') + '</button></td>';
+      // The same pick as clicking a room card: the full-screen board follows it
+      tr.querySelector('.room-tbl-btn').addEventListener('click', function(){ toggleRoom(r.id); });
+      tbody.appendChild(tr);
+    });
+  }
+
   /** Which room the full-screen board is pinned to, or null for everyone. */
   var selectedRoomId = null;
 
@@ -1022,27 +1109,57 @@
     });
   });
 
-  // ── View toggle ──
-  // Cards stays the default, so nothing changes for anyone not looking for rooms
-  function showView(name){
-    fsBoardMode = name === 'rooms' ? 'rooms' : 'faculty';
-    var views = { cards: 'cardView', table: 'tableView', rooms: 'roomsView' };
-    var buttons = { cards: 'btnCards', table: 'btnTable', rooms: 'btnRooms' };
-    Object.keys(views).forEach(function(key){
-      var el = document.getElementById(views[key]);
-      if (el) el.style.display = key === name ? '' : 'none';
-      document.getElementById(buttons[key]).classList.toggle('active', key === name);
-    });
-    // The status filter has no meaning over rooms
-    document.getElementById('filterStatus').style.display = name === 'rooms' ? 'none' : '';
-    document.getElementById('facSearch').placeholder =
-      name === 'rooms' ? 'Search rooms or faculty...' : 'Search faculty...';
-    if (name === 'rooms') renderRooms();
+  // ── What to show, and how ──
+  // Two independent choices: Show (faculty or rooms) and Layout (cards or
+  // table). Faculty in cards stays the default. Both are remembered on this
+  // device, so the dean comes back to the view they left.
+  var VIEW_KEY = 'facitrack.deanFaculty.view';
+  var viewState = { show: 'faculty', layout: 'cards' };
+  try {
+    var saved = JSON.parse(localStorage.getItem(VIEW_KEY) || 'null');
+    if (saved && (saved.show === 'faculty' || saved.show === 'rooms')) viewState.show = saved.show;
+    if (saved && (saved.layout === 'cards' || saved.layout === 'table')) viewState.layout = saved.layout;
+  } catch (e) { /* no storage: keep the defaults */ }
+
+  function setPressed(id, on){
+    var btn = document.getElementById(id);
+    if (!btn) return;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  }
+  function display(id, on){
+    var el = document.getElementById(id);
+    if (el) el.style.display = on ? '' : 'none';
   }
 
-  document.getElementById('btnCards').addEventListener('click', function(){ showView('cards'); });
-  document.getElementById('btnTable').addEventListener('click', function(){ showView('table'); });
-  document.getElementById('btnRooms').addEventListener('click', function(){ showView('rooms'); });
+  function applyView(){
+    var rooms = viewState.show === 'rooms';
+    var table = viewState.layout === 'table';
+    fsBoardMode = rooms ? 'rooms' : 'faculty';
+
+    setPressed('btnFaculty', !rooms);
+    setPressed('btnRooms', rooms);
+    setPressed('btnCards', !table);
+    setPressed('btnTable', table);
+
+    display('cardView', !rooms && !table);
+    display('tableView', !rooms && table);
+    display('roomsView', rooms);
+
+    // The status filter has no meaning over rooms
+    document.getElementById('filterStatus').style.display = rooms ? 'none' : '';
+    document.getElementById('facSearch').placeholder =
+      rooms ? 'Search rooms or faculty...' : 'Search faculty...';
+    if (rooms) renderRooms();
+
+    try { localStorage.setItem(VIEW_KEY, JSON.stringify(viewState)); } catch (e) { /* fine */ }
+  }
+
+  document.getElementById('btnFaculty').addEventListener('click', function(){ viewState.show = 'faculty'; applyView(); });
+  document.getElementById('btnRooms').addEventListener('click', function(){ viewState.show = 'rooms'; applyView(); });
+  document.getElementById('btnCards').addEventListener('click', function(){ viewState.layout = 'cards'; applyView(); });
+  document.getElementById('btnTable').addEventListener('click', function(){ viewState.layout = 'table'; applyView(); });
+  // First applied at the end of this script, once everything it uses exists
 
   document.getElementById('filterStatus').addEventListener('change', render);
   document.getElementById('facSearch').addEventListener('input', function(){
@@ -1389,6 +1506,7 @@
   render();
   renderRooms();
   syncRoomBanner();
+  applyView();      // the Show / Layout the dean left the page on
   renderBoard();
 }());
 </script>
